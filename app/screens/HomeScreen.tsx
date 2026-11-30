@@ -46,9 +46,13 @@ export default function HomeScreen({ navigation }: any) {
       const data = await http.getDashboardStats();
       if (data) {
         setStats({
-          total: data.total_leads || data.total || 0,
-          today: data.today_leads || data.today || 0,
-          week: data.week_leads || data.week || 0,
+          // field names come from GET /api/v1/dashboard/stats on the live app:
+          // total_leads / leads_today / leads_this_week (today_leads and week_leads
+          // never existed there, so the Today and This Week tiles read 0 on every
+          // device even when the workspace had leads — proved 2026-11-30).
+          total: data.total_leads || 0,
+          today: data.leads_today || 0,
+          week: data.leads_this_week || 0,
         });
       }
     } catch {
