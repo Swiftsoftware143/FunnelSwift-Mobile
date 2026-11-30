@@ -385,8 +385,13 @@ export function getWebToLeadEmbed(id: string) {
 }
 
 // ── Kinetic Cards ──
+// SHAPES MEASURED LIVE 2026-11-30: the list route answers `{ "cards": [...] }`, and the QR
+// list answers a BARE ARRAY. These types used to say `any[]` and `{ data, limit }`, neither
+// of which the API sends, and the screen followed the wrong types — so both lists were
+// always empty on the phone. Keep the types truthful: a caller that reads `.data` here is
+// reading a field that does not exist.
 export function getKineticCards() {
-  return request<any[]>('/kinetic/cards');
+  return request<{ cards: any[] }>('/kinetic/cards');
 }
 
 export function getKineticCard(slug: string) {
@@ -395,7 +400,7 @@ export function getKineticCard(slug: string) {
 
 // ── QR Codes ──
 export function getKineticQrCodes() {
-  return request<{ data: any[]; limit: number }>('/kinetic/qr');
+  return request<any[]>('/kinetic/qr');
 }
 
 // ── IncentiveSwift Config (API key for mobile app to call IS directly) ──

@@ -55,10 +55,16 @@ export default function KineticCardsScreen({ route, navigation }: any) {
           ? 'Your current plan does not include Kinetic Cards. Upgrade to create your card.'
           : e?.message || 'Could not load your cards.';
       }
-      const qrsRes = await http.getKineticQrCodes().catch(() => ({ data: [] }));
+      const qrsRes = await http.getKineticQrCodes().catch(() => []);
       setPlanNotice(notice);
-      setCards(Array.isArray(cardsRes) ? cardsRes : cardsRes?.data || []);
-      setQrs(Array.isArray(qrsRes?.data) ? qrsRes.data : []);
+      // The LIVE shapes (measured 2026-11-30 against /api/v1 on this app):
+      //   GET /kinetic/cards -> { "cards": [...] }   GET /kinetic/qr -> [ ... ]  (a bare array)
+      // This screen used to read `cardsRes.data` and `qrsRes.data`, neither of which the API
+      // sends — so both lists rendered their empty state on every device even when the
+      // workspace had cards and QR codes. Read the real key, and keep the array forms as a
+      // fallback so a wrapper added later cannot blank the screen again.
+      setCards(Array.isArray(cardsRes) ? cardsRes : (cardsRes?.cards || cardsRes?.data || []));
+      setQrs(Array.isArray(qrsRes) ? qrsRes : (qrsRes?.data || []));
     } catch {}
     setLoading(false);
   }
