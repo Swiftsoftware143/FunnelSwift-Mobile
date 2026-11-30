@@ -507,8 +507,16 @@ export async function syncOfflineLeads(onProgress?: (synced: number, total: numb
       synced++;
       saved.add(queueKey(entry));
       onProgress?.(synced, queue.length);
-    } catch {
-      failed++;
+    } catch (e: any) {
+      // "This email is already in the workspace" is not a lost capture: the person IS in the CRM,
+      // and re-sending the row on every launch only nags the rep for ever — the queue could never
+      // drain. Treat it as settled and let any edit happen on the lead that already exists.
+      if (e?.status === 400 && /already exists/i.test(String(e?.message || ''))) {
+        synced++;
+        saved.add(queueKey(entry));
+      } else {
+        failed++;
+      }
     }
   }
 
