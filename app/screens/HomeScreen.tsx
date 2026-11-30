@@ -19,6 +19,7 @@ export default function HomeScreen({ navigation }: any) {
   const [showCampaigns, setShowCampaigns] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
   const [syncing, setSyncing] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
 
   // Check for offline leads and try to sync
   useEffect(() => {
@@ -69,11 +70,20 @@ export default function HomeScreen({ navigation }: any) {
       if (pending.length > 0 && !syncing) {
         setSyncing(true);
         const result = await http.syncOfflineLeads();
-        if (result.synced > 0) {
-          const remaining = await http.getPendingLeads();
-          setPendingCount(remaining.length);
-          refreshStats();
-        }
+        // Always re-read: the badge must show what is REALLY still queued, including entries the
+        // server refused (the old code only refreshed it when something had synced).
+        const remaining = await http.getPendingLeads();
+        setPendingCount(remaining.length);
+        if (result.synced > 0) refreshStats();
+        // A refused capture is not lost — it stays on this phone and retries — but staying silent
+        // about it hides the one thing the rep needs to know: it has not reached the CRM yet.
+        setSyncNotice(
+          result.failed > 0
+            ? (result.failed === 1
+                ? '1 capture could not be saved yet — it is still on this phone and will retry.'
+                : `${result.failed} captures could not be saved yet — they are still on this phone and will retry.`)
+            : null,
+        );
         setSyncing(false);
       }
     } catch {
@@ -182,6 +192,18 @@ export default function HomeScreen({ navigation }: any) {
           <Text style={[styles.statLabel, { color: colors.textMuted }]}>Total</Text>
         </View>
       </View>
+
+      {/* A refused offline capture stays queued; say so, and let a tap dismiss the note. */}
+      {syncNotice && (
+        <TouchableOpacity
+          style={[styles.syncNotice, { backgroundColor: colors.surface, borderColor: '#F59E0B' }]}
+          onPress={() => setSyncNotice(null)}
+          accessibilityRole="button"
+        >
+          <Ionicons name="alert-circle" size={18} color="#F59E0B" />
+          <Text style={[styles.syncNoticeText, { color: colors.text }]}>{syncNotice}</Text>
+        </TouchableOpacity>
+      )}
 
       <Text style={[styles.sectionTitle, { color: colors.text }]}>Quick Actions</Text>
 
@@ -313,6 +335,17 @@ const styles = StyleSheet.create({
   greeting: { fontSize: 26, fontWeight: 'bold' },
   subtitle: { fontSize: 15, marginTop: 4 },
   statsContainer: { flexDirection: 'row', gap: 12, marginBottom: 24 },
+  syncNotice: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    marginHorizontal: 16,
+    marginBottom: 12,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  syncNoticeText: { flex: 1, fontSize: 13, lineHeight: 18 },
   statCard: { flex: 1, padding: 16, borderRadius: 12, alignItems: 'center' },
   statNumber: { fontSize: 28, fontWeight: 'bold' },
   statLabel: { fontSize: 11, marginTop: 4 },

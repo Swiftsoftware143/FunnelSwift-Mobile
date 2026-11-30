@@ -55,7 +55,7 @@ export default function KineticCardsScreen({ route, navigation }: any) {
           ? 'Your current plan does not include Kinetic Cards. Upgrade to create your card.'
           : e?.message || 'Could not load your cards.';
       }
-      const qrsRes = await http.getKineticQrCodes().catch(() => []);
+      const qrsRes: any = await http.getKineticQrCodes().catch(() => []);
       setPlanNotice(notice);
       // The LIVE shapes (measured 2026-11-30 against /api/v1 on this app):
       //   GET /kinetic/cards -> { "cards": [...] }   GET /kinetic/qr -> [ ... ]  (a bare array)

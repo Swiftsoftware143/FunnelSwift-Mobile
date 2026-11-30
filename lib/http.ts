@@ -455,31 +455,71 @@ export async function clearPendingLeads(): Promise<void> {
   await AsyncStorage.removeItem('offline_leads_queue');
 }
 
-export async function syncOfflineLeads(onProgress?: (synced: number, total: number) => void): Promise<{ synced: number; failed: number }> {
+/**
+ * A stable identity for one queued capture.
+ *
+ * The queue is plain JSON in AsyncStorage, so entries are re-created on every read and object
+ * identity cannot be used to tell "the one I just saved" from "the one the server refused".
+ * `addPendingLead` stamps `_queued_at`, and the captured fields distinguish two captures taken in
+ * the same millisecond.
+ */
+function queueKey(entry: any): string {
+  return [
+    entry?._queued_at || '',
+    entry?.email || '',
+    entry?.phone || '',
+    entry?.first_name || '',
+    entry?.last_name || '',
+    entry?.name || '',
+    entry?.company || '',
+  ].join('|');
+}
+
+/**
+ * Send every queued capture, then write back EXACTLY the ones that still need sending.
+ *
+ * The previous version kept `queue.length - failed` LEADING entries instead of the ones that
+ * actually failed, so the set it wrote back had nothing to do with the outcomes:
+ *   * [saved, refused, saved] kept the SAVED first entry — every later retry of it is refused as a
+ *     duplicate email, so `failed` stayed non-zero and the same lead was re-sent on every launch,
+ *     and the queue could never drain;
+ *   * [saved, refused, refused] kept only the first entry and DROPPED two captures the server had
+ *     refused and never stored — silent loss of a rep's work.
+ * It also wrote the filtered snapshot over the whole store, so a capture taken while the sync was
+ * in flight vanished.
+ *
+ * Now: track the entries the server accepted, re-read the queue afterwards, and keep everything
+ * that is not one of those — the refused ones plus anything captured concurrently. Nothing is
+ * lost, and a permanently-refused entry stays visible instead of retrying invisibly.
+ */
+export async function syncOfflineLeads(onProgress?: (synced: number, total: number) => void): Promise<{ synced: number; failed: number; remaining: number }> {
   const queue = await getPendingLeads();
-  if (queue.length === 0) return { synced: 0, failed: 0 };
-  
+  if (queue.length === 0) return { synced: 0, failed: 0, remaining: 0 };
+
   let synced = 0;
+  const saved = new Set<string>();
   let failed = 0;
-  
+
   for (let i = 0; i < queue.length; i++) {
+    const entry = queue[i];
     try {
-      await createLead(queue[i]);
+      await createLead(entry);
       synced++;
+      saved.add(queueKey(entry));
       onProgress?.(synced, queue.length);
     } catch {
       failed++;
     }
   }
-  
-  // Clear successfully synced leads
-  if (failed === 0) {
+
+  // Re-read: the user may have captured another lead while this loop was sending.
+  const current = await getPendingLeads();
+  const remaining = current.filter(entry => !saved.has(queueKey(entry)));
+  if (remaining.length === 0) {
     await clearPendingLeads();
   } else {
-    // Keep failed ones in queue
-    const remaining = queue.filter((_, i) => i < queue.length - failed);
     await AsyncStorage.setItem('offline_leads_queue', JSON.stringify(remaining));
   }
-  
-  return { synced, failed };
+
+  return { synced, failed, remaining: remaining.length };
 }
