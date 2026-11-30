@@ -76,15 +76,23 @@ export default function KineticCardsScreen({ route, navigation }: any) {
   }
 
   function getCardType(card: any): string {
-    if (card.layout_blocks) {
-      try {
-        const blocks = JSON.parse(card.layout_blocks);
-        if (blocks.length) {
-          const t = blocks[0].type || '';
-          if (t === 'business_card') return 'Business Card';
-          if (t === 'hero' || t === 'features' || t === 'lead_form') return 'Mini-Page';
-        }
-      } catch {}
+    // `template_type` is what the API actually names the card kind with (measured live
+    // 2026-11-30: bio_link / default / business_card across the fleet's own rows).
+    const tpl = String(card?.template_type || '').toLowerCase();
+    if (tpl === 'business_card') return 'Business Card';
+    if (tpl === 'mini_page' || tpl === 'mini-page' || tpl === 'landing') return 'Mini-Page';
+    if (tpl === 'bio_link' || tpl === 'bio-link') return 'Bio-Link';
+    // `layout_blocks` arrives as an already-parsed JSON value (an array), not a string — the old
+    // code called JSON.parse() on it, threw, and labelled EVERY card "Bio-Link", business cards
+    // included. Parse only the string form and accept the array as-is.
+    let blocks: any = card?.layout_blocks;
+    if (typeof blocks === 'string') {
+      try { blocks = JSON.parse(blocks); } catch { blocks = null; }
+    }
+    if (Array.isArray(blocks) && blocks.length) {
+      const t = blocks[0]?.type || '';
+      if (t === 'business_card') return 'Business Card';
+      if (t === 'hero' || t === 'features' || t === 'lead_form') return 'Mini-Page';
     }
     return 'Bio-Link';
   }
@@ -214,7 +222,9 @@ export default function KineticCardsScreen({ route, navigation }: any) {
                   <View style={styles.cardInfo}>
                     <Text style={[styles.cardName, { color: colors.text }]}>{qr.name}</Text>
                     <Text style={[styles.cardType, { color: colors.textMuted }]}>
-                      {qr.card_title || 'Kinetic Card'} • {qr.download_count || 0} scans
+                      {qr.card_title || 'Kinetic Card'}{typeof qr.download_count === 'number'
+                        ? ` • ${qr.download_count} ${qr.download_count === 1 ? 'scan' : 'scans'}`
+                        : ''}
                     </Text>
                   </View>
                 </View>
