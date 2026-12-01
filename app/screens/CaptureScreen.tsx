@@ -175,9 +175,22 @@ export default function CaptureScreen() {
   }
 
   async function handleSubmit() {
-    const emailVal = fieldValues.email || '';
-    if (!emailVal.trim()) {
-      Alert.alert('Required', 'Email is required to capture a lead.');
+    // MEASURED LIVE 2026-12-01 (probe tenant, deleted by id): POST /api/v1/leads accepts
+    // {first_name, phone} and stores email as NULL — email is OPTIONAL on the server, and the only
+    // hard requirement is a name ("A lead needs a name — supply `name`, or at least `first_name`").
+    // This screen used to demand an email, so a rep who met someone and got only a phone number
+    // could not save the lead at all: the app refused before the API was ever asked. Ask for what
+    // the server actually needs — a name, plus one way to reach the person.
+    const firstName = (fieldValues.first_name || '').trim();
+    const lastName = (fieldValues.last_name || '').trim();
+    const emailVal = (fieldValues.email || '').trim();
+    const phoneVal = (fieldValues.phone || '').trim();
+    if (!firstName && !lastName) {
+      Alert.alert('Name needed', 'Add a first or last name so you can find this lead later.');
+      return;
+    }
+    if (!emailVal && !phoneVal) {
+      Alert.alert('Contact needed', 'Add an email address or a phone number for this lead.');
       return;
     }
 
@@ -187,12 +200,11 @@ export default function CaptureScreen() {
     const payload: Record<string, any> = {};
 
     // Map to backend field names — send first/last separately
-    if (fieldValues.first_name) payload.first_name = fieldValues.first_name;
-    if (fieldValues.last_name) payload.last_name = fieldValues.last_name;
-    if (fieldValues.email) payload.email = fieldValues.email;
-    if (fieldValues.phone) payload.phone = fieldValues.phone;
+    if (firstName) payload.first_name = firstName;
+    if (lastName) payload.last_name = lastName;
+    if (emailVal) payload.email = emailVal;
+    if (phoneVal) payload.phone = phoneVal;
     if (fieldValues.company) payload.company = fieldValues.company;
-    if (fieldValues.website) payload.website = fieldValues.website;
     if (fieldValues.notes) payload.notes = fieldValues.notes;
 
     // Source
@@ -208,6 +220,10 @@ export default function CaptureScreen() {
     if (fieldValues.address) customFields.address = fieldValues.address;
     if (fieldValues.title) customFields.title = fieldValues.title;
     if (fieldValues.social) customFields.social = fieldValues.social;
+    // `leads` has no website column and CreateLeadRequest has no `website` field, so this used to be
+    // sent top-level and dropped by serde without an error — a business card whose website was
+    // scanned lost it on save. It rides in custom_fields, which the API stores verbatim.
+    if (fieldValues.website) customFields.website = fieldValues.website;
     if (location) {
       customFields.gps_lat = location.coords.latitude;
       customFields.gps_lng = location.coords.longitude;
@@ -227,6 +243,28 @@ export default function CaptureScreen() {
         }}
       ]);
     } catch (err: any) {
+      // A rep in the field is often out of signal, and this form — the one that carries company,
+      // tags and GPS — used to drop the capture with a bare "Error" alert. The offline queue and
+      // HomeScreen's auto-sync already exist (Quick Capture writes to them); this path did not.
+      // No HTTP status means the request never reached the server (network/timeout/abort), so keep
+      // the capture on the phone and let the next sync send it.
+      const status = typeof err?.status === 'number' ? err.status : null;
+      if (status === null || status === 0) {
+        try {
+          await http.addPendingLead(payload);
+          Alert.alert('Saved offline', "No signal — this lead is on your phone and will sync automatically.", [
+            { text: 'OK', onPress: () => {
+              setFieldValues({ email: '' });
+              setActiveFields(['email']);
+              setSelectedTags([]);
+              setLeadSource('Walk-in');
+            }}
+          ]);
+          return;
+        } catch {
+          // fall through to the error alert if the queue itself cannot be written
+        }
+      }
       Alert.alert('Error', err.message || 'Failed to save lead.');
     } finally {
       setSubmitting(false);
