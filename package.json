@@ -1,6 +1,6 @@
 {
   "name": "funnelswift-mobile",
-  "version": "1.0.28",
+  "version": "1.0.29",
   "main": "expo/AppEntry.js",
   "scripts": {
     "start": "expo start",

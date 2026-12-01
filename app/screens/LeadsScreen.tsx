@@ -43,51 +43,79 @@ function getStageColor(stage: string) {
 }
 
 export default function LeadsScreen({ navigation }: any) {
+  // One page is 25 leads. The list used to fetch a single page of 50 and never ask for more, and
+  // the search box filtered only those rows — so a workspace with 300 leads could never see lead
+  // 51, and searching for a customer outside the newest 50 said "no leads match" about a person
+  // who was in the CRM the whole time. Both jobs now belong to GET /leads, which answers
+  // { data, total, page, per_page } and filters `search` and `stage` server-side.
+  const PAGE_SIZE = 25;
   const [leads, setLeads] = useState<any[]>([]);
-  const [filteredLeads, setFilteredLeads] = useState<any[]>([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [activeFilter, setActiveFilter] = useState<FilterStage>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const currentPage = useRef(1);
+  // Every load carries a sequence number: a slow response for "ann" must never overwrite the rows
+  // for a "anna" typed after it.
+  const requestSeq = useRef(0);
   const { colors } = useTheme();
 
-  const fetchLeads = useCallback(async () => {
-    try {
-      const response = await http.getLeads({ per_page: 50 });
-      const list = response.data || response || [];
-      setLeads(Array.isArray(list) ? list : []);
-    } catch {
-      // silent
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  // Typing must not fire one request per keystroke.
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 350);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  const loadPage = useCallback(
+    async (nextPage: number, replace: boolean) => {
+      const mySeq = ++requestSeq.current;
+      if (!replace) setLoadingMore(true);
+      try {
+        const response = await http.getLeads({
+          page: nextPage,
+          per_page: PAGE_SIZE,
+          search: debouncedSearch || undefined,
+          stage: activeFilter === 'all' ? undefined : activeFilter,
+        });
+        if (mySeq !== requestSeq.current) return;
+        const list = response?.data || response || [];
+        const rows = Array.isArray(list) ? list : [];
+        currentPage.current = nextPage;
+        setTotal(typeof response?.total === 'number' ? response.total : rows.length);
+        setLeads(prev => (replace ? rows : [...prev, ...rows]));
+      } catch {
+        // silent — the list keeps what it already had
+      } finally {
+        if (mySeq === requestSeq.current) {
+          setLoading(false);
+          setLoadingMore(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    [debouncedSearch, activeFilter],
+  );
 
   useEffect(() => {
-    fetchLeads();
-  }, [fetchLeads]);
+    setLoading(true);
+    loadPage(1, true);
+  }, [loadPage]);
 
-  useEffect(() => {
-    let filtered = [...leads];
-    if (activeFilter !== 'all') {
-      filtered = filtered.filter(l => l.stage === activeFilter || l.status === activeFilter.toLowerCase());
-    }
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      filtered = filtered.filter(l =>
-        (l.name?.toLowerCase().includes(q)) ||
-        (l.email?.toLowerCase().includes(q)) ||
-        (l.phone?.toLowerCase().includes(q)) ||
-        (l.company?.toLowerCase().includes(q))
-      );
-    }
-    setFilteredLeads(filtered);
-  }, [leads, activeFilter, searchQuery]);
+  // The user's own filter is applied by the server, so this list is exactly what it asked for.
+  const filteredLeads = leads;
 
   async function onRefresh() {
     setRefreshing(true);
-    await fetchLeads();
-    setRefreshing(false);
+    await loadPage(1, true);
+  }
+
+  function loadMore() {
+    if (loading || loadingMore || refreshing) return;
+    if (leads.length >= total) return;
+    loadPage(currentPage.current + 1, false);
   }
 
   // ── Swipeable Lead Card ──
@@ -308,7 +336,25 @@ export default function LeadsScreen({ navigation }: any) {
         renderItem={({item}) => <SwipeableLeadCard lead={item} />}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
+        onEndReached={loadMore}
+        onEndReachedThreshold={0.4}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        ListHeaderComponent={
+          total > 0 ? (
+            <Text style={[styles.countLine, { color: colors.textMuted }]}>
+              {leads.length < total
+                ? `Showing ${leads.length} of ${total} leads`
+                : `${total} lead${total === 1 ? '' : 's'}`}
+            </Text>
+          ) : null
+        }
+        ListFooterComponent={
+          loadingMore ? (
+            <View style={styles.footerLoading}>
+              <ActivityIndicator size="small" color={colors.primary} />
+            </View>
+          ) : null
+        }
         ListEmptyComponent={
           <View style={styles.emptyState}>
             <Ionicons name="people-outline" size={64} color={colors.textMuted} />
@@ -357,6 +403,8 @@ const styles = StyleSheet.create({
     borderRadius: 18, borderWidth: 1,
   },
   filterChipText: { fontSize: 13, fontWeight: '500' },
+  countLine: { fontSize: 12, marginBottom: 8, paddingHorizontal: 2 },
+  footerLoading: { paddingVertical: 16, alignItems: 'center' },
   list: { padding: 16 },
   leadCard: { padding: 14, borderRadius: 12, marginBottom: 10 },
   leadHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 },
