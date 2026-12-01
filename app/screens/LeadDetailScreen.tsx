@@ -13,6 +13,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
+import { buildLeadUpdate, currentStageOf } from '../../lib/leadUpdate';
 import TagSelector from '../components/TagSelector';
 
 const STAGES = ['New', 'Contacted', 'Qualified', 'Proposal', 'Negotiation', 'Closed Won', 'Closed Lost'];
@@ -104,6 +105,7 @@ export default function LeadDetailScreen({ route, navigation }: any) {
       company: lead.company || '',
       source: lead.source || '',
       notes: lead.notes || '',
+      stage: currentStageOf(lead),
     });
   }
 
@@ -124,6 +126,7 @@ export default function LeadDetailScreen({ route, navigation }: any) {
           company: fresh.company || '',
           source: fresh.source || '',
           notes: fresh.notes || '',
+          stage: currentStageOf(fresh),
         });
       }
     } catch (e) {
@@ -141,31 +144,13 @@ export default function LeadDetailScreen({ route, navigation }: any) {
 
   async function handleSave() {
     setSaving(true);
-    const payload: Record<string, any> = {};
+    const payload = buildLeadUpdate(lead, editForm, selectedTags);
 
-    // Only include changed fields
-    if (editForm.name !== (lead.name || '')) payload.name = editForm.name;
-    if (editForm.email !== (lead.email || '')) payload.email = editForm.email;
-    if (editForm.phone !== (lead.phone || '')) payload.phone = editForm.phone;
-    if (editForm.company !== (lead.company || '')) payload.company = editForm.company;
-    if (editForm.source !== (lead.source || '')) payload.source = editForm.source;
-    if (editForm.notes !== (lead.notes || '')) payload.notes = editForm.notes;
-
-    // Dynamic addable fields
-    const addableKeys = ['first_name', 'last_name', 'website', 'address', 'title', 'social'];
-    for (const key of addableKeys) {
-      if (editForm[key] !== undefined && editForm[key] !== '') {
-        if (editForm[key] !== (lead[key] || '')) {
-          payload[key] = editForm[key];
-        }
-      }
-    }
-
-    // Tags
-    const currentTags = lead.tags ? (Array.isArray(lead.tags) ? lead.tags : []) : [];
-    const tagsChanged = JSON.stringify(currentTags.sort()) !== JSON.stringify([...selectedTags].sort());
-    if (tagsChanged) {
-      payload.tags = selectedTags;
+    // Nothing changed is not "saved": saying so would claim a write that never happened.
+    if (Object.keys(payload).length === 0) {
+      setEditing(false);
+      setSaving(false);
+      return;
     }
 
     try {
