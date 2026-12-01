@@ -35,7 +35,10 @@ const ADDABLE_FIELDS: { key: string; label: string; icon: string }[] = [
   { key: 'title', label: 'Title / Position', icon: 'briefcase' },
   { key: 'social', label: 'Social (LinkedIn, etc.)', icon: 'link' },
   { key: 'notes', label: 'Notes', icon: 'document-text' },
-  { key: 'photo', label: 'Photo', icon: 'camera' },
+  // NO `photo` entry: it was offered in the Add-field menu and rendered NOTHING — `photo` has no
+  // FIELD_DEFAULTS entry, so the dynamic-field renderer (`if (!def) return null`) dropped it the
+  // moment it was tapped, and no remove control was ever drawn for it either (measured
+  // 2026-12-01). The picture side of a capture is Scan Card and Batch, which both work.
   { key: 'tags', label: 'Tags', icon: 'pricetags' },
   { key: 'lead_source', label: 'Lead Source', icon: 'flag' },
 ];

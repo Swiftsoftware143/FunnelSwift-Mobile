@@ -13,7 +13,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
-import { buildLeadUpdate, currentStageOf } from '../../lib/leadUpdate';
+import { buildLeadUpdate, currentStageOf, customValue, CUSTOM_FIELD_KEYS } from '../../lib/leadUpdate';
 import TagSelector from '../components/TagSelector';
 
 const STAGES = ['New', 'Contacted', 'Qualified', 'Proposal', 'Negotiation', 'Closed Won', 'Closed Lost'];
@@ -31,14 +31,36 @@ function getStageColor(stage: string) {
   }
 }
 
-const FIELD_CONFIG: Record<string, { label: string; icon: string; keyboard?: any }> = {
+// `custom: true` marks a field that is NOT a column on `leads` — the capture form stores it in
+// `custom_fields`, so it is READ from there and WRITTEN back there (lib/leadUpdate.ts). Measured
+// 2026-12-01: a scanned card's website/address/title/social were invisible on the lead, and an
+// edit of them answered "Lead updated successfully" while serde dropped the unknown top-level key.
+const FIELD_CONFIG: Record<string, { label: string; icon: string; keyboard?: any; custom?: boolean }> = {
   name: { label: 'Full Name', icon: 'person' },
   email: { label: 'Email', icon: 'mail', keyboard: 'email-address' },
   phone: { label: 'Phone', icon: 'call', keyboard: 'phone-pad' },
   company: { label: 'Company', icon: 'business' },
   source: { label: 'Source', icon: 'flag' },
   notes: { label: 'Notes', icon: 'document-text' },
+  first_name: { label: 'First Name', icon: 'person' },
+  last_name: { label: 'Last Name', icon: 'person' },
+  website: { label: 'Website', icon: 'globe', keyboard: 'url', custom: true },
+  address: { label: 'Address', icon: 'location', custom: true },
+  title: { label: 'Title / Position', icon: 'briefcase', custom: true },
+  social: { label: 'Social (LinkedIn, etc.)', icon: 'link', keyboard: 'url', custom: true },
 };
+
+/** The value the screen paints for a field, from the place it actually lives. */
+function fieldValueOf(lead: any, key: string): any {
+  return FIELD_CONFIG[key]?.custom ? customValue(lead, key) : lead?.[key];
+}
+
+/** Edit-form seed for the custom_fields keys, so the rep edits the CURRENT value, not a blank. */
+function customSeeds(lead: any): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const key of CUSTOM_FIELD_KEYS) out[key] = customValue(lead, key);
+  return out;
+}
 
 const ADDABLE_FIELDS: { key: string; label: string; icon: string }[] = [
   { key: 'first_name', label: 'First Name', icon: 'person' },
@@ -106,6 +128,7 @@ export default function LeadDetailScreen({ route, navigation }: any) {
       source: lead.source || '',
       notes: lead.notes || '',
       stage: currentStageOf(lead),
+      ...customSeeds(lead),
     });
   }
 
@@ -127,6 +150,7 @@ export default function LeadDetailScreen({ route, navigation }: any) {
           source: fresh.source || '',
           notes: fresh.notes || '',
           stage: currentStageOf(fresh),
+          ...customSeeds(fresh),
         });
       }
     } catch (e) {
@@ -171,7 +195,7 @@ export default function LeadDetailScreen({ route, navigation }: any) {
   // Determine visible fields (only show what has data)
   const visibleFields = Object.entries(FIELD_CONFIG).filter(([key]) => {
     if (editing) return true; // Show all in edit mode
-    return !!lead[key];
+    return !!fieldValueOf(lead, key);
   });
 
   return (
@@ -244,7 +268,7 @@ export default function LeadDetailScreen({ route, navigation }: any) {
               );
             }
 
-            const value = lead[key];
+            const value = fieldValueOf(lead, key);
             if (!value) return null;
 
             const isClickable = key === 'email' || key === 'phone';

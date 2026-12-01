@@ -12,9 +12,37 @@
  */
 export type LeadLike = Record<string, any>;
 
+/**
+ * The lead fields that are NOT columns on `leads`.
+ *
+ * `PUT /api/v1/leads/:id` deserialises `UpdateLeadRequest` (FunnelSwift src/models/lead.rs):
+ * name, first_name, last_name, email, phone, company, status, stage, source, tags, notes,
+ * assigned_to, score, custom_fields, tag_ids. serde DROPS any other key without an error, so a
+ * value sent top-level as `website` answered 200 and was never stored — the rep read "Lead updated
+ * successfully" and the edit was gone on the next refresh.
+ *
+ * The capture form already puts these four into `custom_fields` (a scanned business card's
+ * website/address/title/social), so that is where an edit has to travel too — otherwise the two
+ * halves of one field disagree: capture writes custom_fields, the lead screen wrote (and lost) a
+ * top-level key, and nothing read the captured value back.
+ */
+export const CUSTOM_FIELD_KEYS = ['website', 'address', 'title', 'social'] as const;
+
 /** The stage a lead is in, using the same fallback the screen paints. */
 export function currentStageOf(lead: LeadLike): string {
   return (lead && (lead.stage || lead.status)) || 'New';
+}
+
+/**
+ * One of the fields above, read where it actually lives.
+ *
+ * `custom_fields` wins because that is what the capture form writes. The top-level fallback keeps
+ * a row written by an older build (or by hand) visible instead of silently blank.
+ */
+export function customValue(lead: LeadLike, key: string): string {
+  const cf = lead && lead.custom_fields;
+  if (cf && typeof cf === 'object' && cf[key] != null) return String(cf[key]);
+  return lead && lead[key] != null ? String(lead[key]) : '';
 }
 
 export function buildLeadUpdate(
@@ -34,11 +62,30 @@ export function buildLeadUpdate(
     }
   }
 
-  const addable = ['first_name', 'last_name', 'website', 'address', 'title', 'social'];
-  for (const key of addable) {
+  // `first_name` / `last_name` ARE columns of `leads`, so they stay top-level.
+  for (const key of ['first_name', 'last_name']) {
     if (isEdit(editForm[key]) && editForm[key] !== '' && editForm[key] !== (lead[key] || '')) {
       payload[key] = editForm[key];
     }
+  }
+
+  // Everything else the "Add Field" chips offer is NOT a column: it goes into `custom_fields`,
+  // merged onto whatever the lead already carries so editing one does not wipe the others.
+  const existingCustom =
+    lead.custom_fields && typeof lead.custom_fields === 'object' && !Array.isArray(lead.custom_fields)
+      ? { ...lead.custom_fields }
+      : {};
+  let customChanged = false;
+  for (const key of CUSTOM_FIELD_KEYS) {
+    // hasOwnProperty, not a truthiness test: clearing a field is a real edit, and an empty string
+    // is how the rep says "this is no longer right".
+    if (Object.prototype.hasOwnProperty.call(editForm, key) && editForm[key] !== customValue(lead, key)) {
+      existingCustom[key] = editForm[key];
+      customChanged = true;
+    }
+  }
+  if (customChanged) {
+    payload.custom_fields = existingCustom;
   }
 
   // The stage is a first-class edit, not a display-only chip.
