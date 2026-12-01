@@ -20,6 +20,11 @@ export default function HomeScreen({ navigation }: any) {
   const [pendingCount, setPendingCount] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  // Captures the workspace's CRM REFUSED (GET /dashboard/stats -> crm_sync_failed /
+  // crm_sync_failed_reason). A rep who captures a lead the CRM never accepted has no way to
+  // know today; the figure is written only by the push path, so an unconfigured workspace
+  // reads 0 and this banner stays away rather than guessing.
+  const [crmFailed, setCrmFailed] = useState<{ count: number; reason: string | null } | null>(null);
 
   // Check for offline leads and try to sync
   useEffect(() => {
@@ -55,6 +60,10 @@ export default function HomeScreen({ navigation }: any) {
           today: data.leads_today || 0,
           week: data.leads_this_week || 0,
         });
+        // Set ONLY from a successful read: a failed read must not tell the rep their CRM is fine
+        // OR broken — it just leaves the last answer in place.
+        const failed = Number(data.crm_sync_failed || 0);
+        setCrmFailed(failed > 0 ? { count: failed, reason: data.crm_sync_failed_reason || null } : null);
       }
     } catch {
       // silent
@@ -192,6 +201,29 @@ export default function HomeScreen({ navigation }: any) {
           <Text style={[styles.statLabel, { color: colors.textMuted }]}>Total</Text>
         </View>
       </View>
+
+      {/* Captures CoreSwift refused. A lead the CRM never accepted is invisible to everyone
+          downstream, so the rep sees the number and the refusal's own sentence. */}
+      {crmFailed && (
+        <TouchableOpacity
+          style={[styles.syncNotice, { backgroundColor: colors.surface, borderColor: '#EF4444' }]}
+          onPress={refreshStats}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.syncNoticeText, { color: colors.text }]}>
+              {crmFailed.count === 1
+                ? '1 capture did not reach CoreSwift'
+                : crmFailed.count + ' captures did not reach CoreSwift'}
+            </Text>
+            {!!crmFailed.reason && (
+              <Text style={[styles.syncNoticeText, { color: colors.textMuted, fontSize: 12 }]}>
+                {crmFailed.reason}
+              </Text>
+            )}
+          </View>
+          <Ionicons name="refresh" size={16} color={colors.textMuted} />
+        </TouchableOpacity>
+      )}
 
       {/* A refused offline capture stays queued; say so, and let a tap dismiss the note. */}
       {syncNotice && (
