@@ -16,7 +16,7 @@ import { useAuth } from '../../lib/AuthContext';
 import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
 
-type Screen = 'login' | 'register' | 'forgot' | 'reset';
+type Screen = 'login' | 'register' | 'forgot' | 'reset' | 'choosepw';
 
 export default function LoginScreen({ navigation }: any) {
   const [screen, setScreen] = useState<Screen>('login');
@@ -30,6 +30,15 @@ export default function LoginScreen({ navigation }: any) {
   const [regName, setRegName] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regTenant, setRegTenant] = useState('');
+  // Signup aftercare: the session signup returned is held HERE (never in SecureStore) because it
+  // authenticates POST /auth/initial-password while the customer chooses their first password.
+  const [signupToken, setSignupToken] = useState('');
+  const [signupEmail, setSignupEmail] = useState('');
+  // `withheld` = the sender refused the address on purpose (it cannot receive mail); otherwise the
+  // mail was attempted and failed. The two sentences must not be the same — one is not an outage.
+  const [signupWithheld, setSignupWithheld] = useState(false);
+  const [initialPw, setInitialPw] = useState('');
+  const [savingInitial, setSavingInitial] = useState(false);
 
   const { signIn, savedAccounts, switchAccount, removeSavedAccount, signOut } = useAuth();
   const { colors } = useTheme();
@@ -94,12 +103,69 @@ export default function LoginScreen({ navigation }: any) {
     try {
       // No password is collected: the server mints one and emails it (David's signup model).
       const result = await http.register(regEmail, regName, regTenant);
+
+      // The account is real either way. What differs is whether the customer has a password they
+      // can read: `credentials_emailed === false` means no mail left, and this screen used to sign
+      // them in anyway — so a customer who signed out (or opened the app on a second device) had no
+      // password to sign back in with and no idea one had been minted. Say the truth, and when no
+      // mail went, let them choose the password they will use (the same recovery the web page has).
+      if (result?.credentials_emailed === false) {
+        setSignupToken(result.token);
+        setSignupEmail(regEmail);
+        setSignupWithheld(!!result?.withheld);
+        setInitialPw('');
+        setScreen('choosepw');
+        return;
+      }
+
       await http.setToken(result.token);
-      navigation.replace('Main');
+      Alert.alert(
+        'Account created',
+        `We emailed your login details to ${regEmail}. Use that password to sign in on another device — you can change it any time in Profile → Account Settings.`,
+        [
+          {
+            text: 'Continue',
+            onPress: () => navigation.replace('Main'),
+          },
+        ],
+      );
     } catch (err: any) {
       Alert.alert('Registration Failed', err.message || 'Could not create account');
     } finally {
       setLoading(false);
+    }
+  }
+
+  // The mail-independent half of "we could not send your login details": signup already returned
+  // a session, so the customer chooses the first password they will ever know instead of waiting
+  // for a message that is not coming. Proven live 2026-12-02: signup -> credentials_emailed=false,
+  // /auth/initial-password -> 200, /auth/login with that password -> 200, wrong password -> 401.
+  async function handleSaveInitialPassword() {
+    const pw = initialPw;
+    if (pw.length < 8) {
+      Alert.alert('Password too short', 'Use at least 8 characters.');
+      return;
+    }
+    if (!signupToken) {
+      Alert.alert('Session expired', 'Please sign in, or use "Forgot Password?" to set a password.');
+      setScreen('login');
+      return;
+    }
+    setSavingInitial(true);
+    try {
+      await http.setInitialPassword(signupToken, pw);
+      // The fresh token is deliberately not stored: the customer now knows their password and
+      // signs in with it, which confirms the address exactly like the web signup does.
+      setEmail(signupEmail);
+      setSignupToken('');
+      setInitialPw('');
+      Alert.alert('Password saved', 'Sign in with the password you just chose.', [
+        { text: 'OK', onPress: () => setScreen('login') },
+      ]);
+    } catch (err: any) {
+      Alert.alert('Could not save the password', err.message || 'Try again, or use "Forgot Password?".');
+    } finally {
+      setSavingInitial(false);
     }
   }
 
@@ -124,6 +190,60 @@ export default function LoginScreen({ navigation }: any) {
     }
   }
 
+  if (screen === 'choosepw') {
+    return (
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={[styles.container, { backgroundColor: colors.background }]}
+      >
+        <ScrollView contentContainerStyle={styles.scrollContent}>
+          <TouchableOpacity style={styles.backBtn} onPress={() => setScreen('login')}>
+            <Ionicons name="arrow-back" size={22} color={colors.text} />
+          </TouchableOpacity>
+
+          <Text style={[styles.title, { color: colors.text }]}>Choose your password</Text>
+          <Text style={[styles.subtitle, { color: colors.textMuted, marginBottom: 32 }]}>
+            {signupWithheld
+              ? `Your account for ${signupEmail} is created. That address cannot receive mail, so there is no password waiting in an inbox — choose the one you will sign in with.`
+              : `Your account for ${signupEmail} is created, but we could not email your login details. Choose the password you will sign in with.`}
+          </Text>
+
+          <TextInput
+            style={[styles.input, {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              color: colors.text,
+            }]}
+            placeholder="Password (at least 8 characters)"
+            placeholderTextColor={colors.textMuted}
+            value={initialPw}
+            onChangeText={setInitialPw}
+            secureTextEntry={!showPassword}
+            autoCapitalize="none"
+          />
+
+          <TouchableOpacity
+            style={[styles.button, { backgroundColor: colors.primary }]}
+            onPress={handleSaveInitialPassword}
+            disabled={savingInitial}
+          >
+            {savingInitial ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <Text style={styles.buttonText}>Save password</Text>
+            )}
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.linkRow} onPress={() => setScreen('login')}>
+            <Text style={[styles.linkText, { color: colors.primary }]}>
+              I already have a password — sign in
+            </Text>
+          </TouchableOpacity>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    );
+  }
+
   if (screen === 'register') {
     return (
       <KeyboardAvoidingView
@@ -137,7 +257,8 @@ export default function LoginScreen({ navigation }: any) {
 
           <Text style={[styles.title, { color: colors.text }]}>Create Account</Text>
           <Text style={[styles.subtitle, { color: colors.textMuted, marginBottom: 32 }]}>
-            You'll get a FunnelSwift account that works on both mobile and web
+            You'll get a FunnelSwift account that works on both mobile and web. We'll email your
+            login details, and you can change your password any time in your profile.
           </Text>
 
           <TextInput

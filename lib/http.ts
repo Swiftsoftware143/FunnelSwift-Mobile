@@ -54,13 +54,14 @@ export async function request<T = any>(
   options: RequestInit = {},
 ): Promise<T> {
   const token = await getToken();
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...(options.headers as Record<string, string>),
-  };
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
+  // An explicit Authorization wins over the stored session. `setInitialPassword` authenticates with
+  // the signup token it was handed — a stale stored session must never silently replace it and run
+  // the call as a different account.
+  Object.assign(headers, (options.headers as Record<string, string>) || {});
 
   // 30s timeout to prevent hung connections
   const controller = new AbortController();
@@ -120,7 +121,19 @@ export function login(email: string, password: string) {
 // shape this client reads, so nothing downstream changes. `tenantName` is optional; the server
 // falls back to "<name>'s Workspace".
 export function register(email: string, name: string, tenantName?: string) {
-  return request<{ token: string; user: any }>('/auth/signup', {
+  // The response says what became of the login mail: `credentials_emailed === false` means the
+  // account exists and NO password reached an inbox (a send failure, or a reserved probe address
+  // the sender withholds), and `withheld` distinguishes the deliberate non-send from an outage.
+  // The screen must act on those two fields — a customer signed in on a password they have never
+  // seen is locked out the moment they sign out. Measured live 2026-12-02 against /auth/signup.
+  return request<{
+    token: string;
+    user: any;
+    credentials_emailed?: boolean | null;
+    withheld?: boolean;
+    plan?: string | null;
+    plan_request?: { plan_name?: string } | null;
+  }>('/auth/signup', {
     method: 'POST',
     body: JSON.stringify({
       email,
@@ -149,6 +162,28 @@ export function resetPassword(token: string, password: string) {
     // The API expects `new_password`; sending `password` failed deserialisation with 422,
     // so "reset password" could never succeed from the app.
     body: JSON.stringify({ token, new_password: password }),
+  });
+}
+
+/**
+ * Set the FIRST password an account will ever know, authenticated by the session signup returned.
+ *
+ * The signup door mints a password and emails it. When that mail does not leave (a send failure, or
+ * an address that cannot receive mail) the account exists with a password nobody has read —
+ * `credentials_emailed: false`. `POST /auth/initial-password` is the recovery the web signup page
+ * already offers: the signup session proves who is asking, the UPDATE only matches an account whose
+ * credentials mail never arrived (`password_undelivered`), and it answers a FRESH token because it
+ * moves the account's session line. The mobile app had no such door at all — its signup dropped the
+ * customer into the app signed in on a password they had never seen (measured live 2026-12-02).
+ *
+ * The signup token is passed explicitly rather than read from SecureStore: the signup session is
+ * deliberately NOT persisted for a customer who has not yet chosen a password.
+ */
+export function setInitialPassword(token: string, password: string) {
+  return request<{ status: string; token?: string }>('/auth/initial-password', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ password }),
   });
 }
 
