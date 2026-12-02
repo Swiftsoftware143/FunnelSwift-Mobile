@@ -33,7 +33,11 @@ interface Tag {
 }
 
 interface NFCEventCaptureProps {
-  onCapture: (contact: Contact, tags: Tag[]) => void;
+  // The capture only counts once the caller has STORED it (in the CRM, or on the phone's offline
+  // queue). It used to be a fire-and-forget console.log in the capture screen, so every contact read
+  // off a tag was thrown away while this screen ticked its own counter and flashed a success tick —
+  // measured 2026-12-02. Answering a boolean makes "captured" mean "saved".
+  onCapture: (contact: Contact, tags: Tag[]) => boolean | Promise<boolean>;
   onClose: () => void;
   eventName: string;
   availableTags: Tag[];
@@ -196,10 +200,15 @@ export default function NFCEventCapture({
           };
 
           setLastContact(contact);
-          setCapturedCount(prev => prev + 1);
-          setShowSuccess(true);
-          onCapture(contact, selectedTags);
-          setTimeout(() => setShowSuccess(false), 2000);
+          // Count the contact only when the caller says it was STORED. A failure is the parent's
+          // job to explain (it knows whether the capture was refused or held offline); this screen
+          // must never tick a success it did not have.
+          const stored = await onCapture(contact, selectedTags);
+          if (stored) {
+            setCapturedCount(prev => prev + 1);
+            setShowSuccess(true);
+            setTimeout(() => setShowSuccess(false), 2000);
+          }
         }
       }
     } catch (err: any) {

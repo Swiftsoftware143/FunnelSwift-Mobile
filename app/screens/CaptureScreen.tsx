@@ -178,6 +178,74 @@ export default function CaptureScreen() {
     );
   }
 
+  // An NFC tag read at an event used to end in a console.log — the "NFC Event" door ticked its own
+  // counter and flashed a success tick while NOTHING was written, so every badge tapped at a
+  // networking event was lost (measured 2026-12-02). A capture now goes through the same write path
+  // as the form: create the lead; hold it on the phone when there is no signal or the session died
+  // (HomeScreen syncs it later); report a refusal the server judged. Returns true only when the
+  // contact was actually stored or queued, so the scanner's counter cannot lie.
+  async function handleNFCCapture(contact: any, tags: any[]): Promise<boolean> {
+    const firstName = (contact?.firstName || '').trim();
+    const lastName = (contact?.lastName || '').trim();
+    const email = (contact?.email || '').trim();
+    const phone = (contact?.phone || '').trim();
+    const company = (contact?.company || '').trim();
+    const title = (contact?.title || '').trim();
+
+    // LEAD NEEDS A NAME (server rule): a tag that carried only a phone/email is not droppable — put
+    // what it read into the form so the rep adds a name and saves.
+    if (!firstName && !lastName) {
+      const scanned: Record<string, string> = {};
+      if (email) scanned.email = email;
+      if (phone) scanned.phone = phone;
+      if (company) scanned.company = company;
+      if (title) scanned.title = title;
+      if (Object.keys(scanned).length === 0) {
+        Alert.alert('Tag read, nothing stored', 'That tag carried no contact details this app can save.');
+        return false;
+      }
+      setShowNFC(false);
+      const keys = Object.keys(scanned);
+      setActiveFields(prev => [...new Set([...prev, ...keys])]);
+      setFieldValues(f => ({ ...f, ...scanned }));
+      Alert.alert('Tag read', 'The tag had no name, so its details are in the form — add the person’s name and save.');
+      return false;
+    }
+
+    const payload: Record<string, any> = { source: 'NFC Event' };
+    if (firstName) payload.first_name = firstName;
+    if (lastName) payload.last_name = lastName;
+    if (email) payload.email = email;
+    if (phone) payload.phone = phone;
+    if (company) payload.company = company;
+    if (title) payload.custom_fields = { title };
+    const tagNames = (tags || []).map((t: any) => t?.name).filter(Boolean);
+    if (tagNames.length > 0) payload.tags = tagNames;
+
+    try {
+      await http.createLead(payload);
+      return true;
+    } catch (err: any) {
+      const status = typeof err?.status === 'number' ? err.status : null;
+      if (captureDisposition(status) === 'hold') {
+        try {
+          await http.addPendingLead(payload);
+          Alert.alert(
+            status === 401 ? 'Held on this phone' : 'Saved offline',
+            status === 401
+              ? 'Your session expired — this contact is on your phone and will send automatically after you sign in.'
+              : 'No signal — this contact is on your phone and will sync automatically.'
+          );
+          return true;
+        } catch {
+          // fall through to the refusal alert if the phone cannot hold it either
+        }
+      }
+      Alert.alert('Contact not saved', err?.message || 'The tag was read but the contact could not be saved.');
+      return false;
+    }
+  }
+
   async function handleSubmit() {
     // MEASURED LIVE 2026-12-01 (probe tenant, deleted by id): POST /api/v1/leads accepts
     // {first_name, phone} and stores email as NULL — email is OPTIONAL on the server, and the only
@@ -575,9 +643,7 @@ export default function CaptureScreen() {
         <NFCEventCapture
           eventName="Networking Event"
           availableTags={availableTags}
-          onCapture={(contact, tags) => {
-            console.log('NFC Contact:', contact, 'Tags:', tags);
-          }}
+          onCapture={(contact, tags) => handleNFCCapture(contact, tags)}
           onClose={() => setShowNFC(false)}
         />
       </Modal>
