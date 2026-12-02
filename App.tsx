@@ -1,11 +1,11 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
-import { NavigationContainer } from '@react-navigation/native';
+import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { AuthProvider } from './lib/AuthContext';
+import { AuthProvider, useAuth } from './lib/AuthContext';
 import { ThemeProvider } from './lib/ThemeContext';
 
 // Screens
@@ -21,6 +21,7 @@ import UpgradeScreen from './app/screens/UpgradeScreen';
 
 const Stack = createStackNavigator();
 const Tab = createBottomTabNavigator();
+const navigationRef = createNavigationContainerRef<any>();
 
 function MainTabs() {
   return (
@@ -64,47 +65,72 @@ function MainTabs() {
   );
 }
 
+/**
+ * The stack follows the session.
+ *
+ * Screens stay mounted when a token dies, and every one of them swallows its read failure — so a
+ * 401 used to leave the customer on a console that looked alive and was empty. AuthContext clears
+ * `user` when the transport reports the expiry; this sends the app back to the login screen, which
+ * explains what happened and lets them sign straight back in.
+ */
+function RootNavigator() {
+  const { user } = useAuth();
+
+  useEffect(() => {
+    if (user !== null) return;
+    if (!navigationRef.isReady()) return;
+    const current = navigationRef.getCurrentRoute()?.name;
+    if (current && current !== 'Login') {
+      navigationRef.reset({ index: 0, routes: [{ name: 'Login' }] });
+    }
+  }, [user]);
+
+  return (
+    <NavigationContainer ref={navigationRef}>
+      <StatusBar style="light" />
+      <Stack.Navigator
+        screenOptions={{
+          headerStyle: { backgroundColor: '#0f1117' },
+          headerTintColor: '#F1F5F9',
+          cardStyle: { backgroundColor: '#0f1117' },
+        }}
+      >
+        <Stack.Screen 
+          name="Login" 
+          component={LoginScreen} 
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen 
+          name="Main" 
+          component={MainTabs} 
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen 
+          name="LeadDetail" 
+          component={LeadDetailScreen}
+          options={{ title: 'Lead Details' }}
+        />
+        <Stack.Screen
+          name="Integrations"
+          component={IntegrationsScreen}
+          options={{ title: 'Integrations' }}
+        />
+        <Stack.Screen
+          name="Upgrade"
+          component={UpgradeScreen}
+          options={{ title: 'Plans & Upgrade' }}
+        />
+      </Stack.Navigator>
+    </NavigationContainer>
+  );
+}
+
 export default function App() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ThemeProvider>
         <AuthProvider>
-          <NavigationContainer>
-            <StatusBar style="light" />
-            <Stack.Navigator
-              screenOptions={{
-                headerStyle: { backgroundColor: '#0f1117' },
-                headerTintColor: '#F1F5F9',
-                cardStyle: { backgroundColor: '#0f1117' },
-              }}
-            >
-              <Stack.Screen 
-                name="Login" 
-                component={LoginScreen} 
-                options={{ headerShown: false }}
-              />
-              <Stack.Screen 
-                name="Main" 
-                component={MainTabs} 
-                options={{ headerShown: false }}
-              />
-              <Stack.Screen 
-                name="LeadDetail" 
-                component={LeadDetailScreen}
-                options={{ title: 'Lead Details' }}
-              />
-              <Stack.Screen
-                name="Integrations"
-                component={IntegrationsScreen}
-                options={{ title: 'Integrations' }}
-              />
-              <Stack.Screen
-                name="Upgrade"
-                component={UpgradeScreen}
-                options={{ title: 'Plans & Upgrade' }}
-              />
-            </Stack.Navigator>
-          </NavigationContainer>
+          <RootNavigator />
         </AuthProvider>
       </ThemeProvider>
     </GestureHandlerRootView>

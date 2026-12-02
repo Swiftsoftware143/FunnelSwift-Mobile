@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import * as http from './http';
 import * as SecureStore from 'expo-secure-store';
+import { onSessionExpired, resetSessionExpiry } from './session';
 
 type SavedAccount = {
   email: string;
@@ -28,6 +29,8 @@ type AuthContextType = {
   switchAccount: (email: string) => Promise<void>;
   removeSavedAccount: (email: string) => Promise<void>;
   isSuperAdmin: boolean;
+  /** True after a 401 killed the session — the login screen says so instead of pretending. */
+  sessionExpired: boolean;
 };
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -54,6 +57,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([]);
 
   useEffect(() => {
@@ -83,6 +87,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     })();
   }, []);
 
+  // A 401 mid-session used to leave this provider holding a user whose token no longer exists:
+  // every screen stayed mounted and silently failed. Clearing `user` here sends the app back to the
+  // login screen (App watches it) where it can say why, instead of showing an empty, dead console.
+  useEffect(() => {
+    return onSessionExpired(() => {
+      setUser(null);
+      setIsSuperAdmin(false);
+      setSessionExpired(true);
+    });
+  }, []);
+
   async function signIn(email: string, password: string) {
     try {
       const result = await http.login(email, password);
@@ -91,6 +106,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const userData: User = result.user;
       setUser(userData);
       setIsSuperAdmin(userData.role === 'admin');
+      setSessionExpired(false);
+      resetSessionExpiry();
 
       // Add to saved accounts
       const updated = [
@@ -117,6 +134,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await http.setToken(token);
     setUser(userData);
     setIsSuperAdmin(userData.role === 'admin');
+    setSessionExpired(false);
+    resetSessionExpiry();
     const updated = [
       ...savedAccounts.filter(a => a.email !== userData.email),
       {
@@ -134,6 +153,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await http.removeToken();
     setUser(null);
     setIsSuperAdmin(false);
+    // A deliberate sign-out is not an expiry: the login screen must not explain it as one.
+    setSessionExpired(false);
     // Keep saved accounts on sign out
   }
 
@@ -170,7 +191,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, savedAccounts, signIn, adoptSession, signOut, switchAccount, removeSavedAccount, isSuperAdmin }}
+      value={{ user, loading, savedAccounts, signIn, adoptSession, signOut, switchAccount, removeSavedAccount, isSuperAdmin, sessionExpired }}
     >
       {children}
     </AuthContext.Provider>

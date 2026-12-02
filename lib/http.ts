@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // Import legacy for fallback (SDK 57 moved to legacy)
 import { readAsStringAsync as legacyReadAsString } from 'expo-file-system/legacy';
+import { notifySessionExpired } from './session';
 
 export async function compressAndEncode(uri: string): Promise<string> {
   try {
@@ -76,6 +77,9 @@ export async function request<T = any>(
 
     if (response.status === 401) {
       await removeToken();
+      // Only a request that CARRIED a session proves the session died. A wrong password on the
+      // login route is also a 401 and must not be reported as an expired session.
+      if (token) notifySessionExpired();
       throw new ApiError('Unauthorized', 401);
     }
 
@@ -338,6 +342,7 @@ export async function uploadAvatar(uri: string, mimeType = 'image/jpeg'): Promis
     });
     if (response.status === 401) {
       await removeToken();
+      if (token) notifySessionExpired();
       throw new ApiError('Unauthorized', 401);
     }
     if (!response.ok) {

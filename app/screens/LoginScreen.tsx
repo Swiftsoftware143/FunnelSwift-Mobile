@@ -40,7 +40,7 @@ export default function LoginScreen({ navigation }: any) {
   const [initialPw, setInitialPw] = useState('');
   const [savingInitial, setSavingInitial] = useState(false);
 
-  const { signIn, savedAccounts, switchAccount, removeSavedAccount, signOut, adoptSession } = useAuth();
+  const { signIn, savedAccounts, switchAccount, removeSavedAccount, signOut, adoptSession, sessionExpired } = useAuth();
   const { colors } = useTheme();
 
   async function handleLogin() {
@@ -435,6 +435,17 @@ export default function LoginScreen({ navigation }: any) {
         </View>
 
         <View style={styles.formContainer}>
+          {/* A 401 mid-session is why the customer is back here. Saying so turns "the app logged
+              me out for no reason" into "sign in again". Cleared by a successful sign-in. */}
+          {sessionExpired && (
+            <View style={styles.expiredBanner}>
+              <Ionicons name="time-outline" size={18} color="#F59E0B" />
+              <Text style={[styles.expiredText, { color: colors.text }]}>
+                Your session expired. Sign in again to keep capturing leads.
+              </Text>
+            </View>
+          )}
+
           <TextInput
             style={[styles.input, {
               backgroundColor: colors.surface,
@@ -551,6 +562,18 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: 16, marginTop: 8 },
   title: { fontSize: 28, fontWeight: 'bold', marginBottom: 8 },
   formContainer: { width: '100%' },
+  expiredBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 12,
+    marginBottom: 16,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#F59E0B',
+    backgroundColor: '#F59E0B22',
+  },
+  expiredText: { flex: 1, fontSize: 13, lineHeight: 18 },
   input: {
     height: 50,
     borderWidth: 1,
