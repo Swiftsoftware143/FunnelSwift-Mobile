@@ -98,6 +98,14 @@ export default function ProfileScreen({ navigation }: any) {
       onPress: () => navigation.navigate('Integrations'),
     },
     {
+      // The plan the badge above shows, with the door to change it (2026-12-02): the badge used
+      // to be a dead label — a customer on Capture Free had no way to ask for a paid tier from
+      // the phone, and the Kinetic screen's "Upgrade to create your card" pointed nowhere.
+      icon: 'pricetag' as const,
+      title: 'Plans & Upgrade',
+      onPress: () => navigation.navigate('Upgrade'),
+    },
+    {
       icon: 'notifications' as const,
       title: 'Notifications',
       onPress: () => setShowNotifications(true),
@@ -140,9 +148,15 @@ export default function ProfileScreen({ navigation }: any) {
           <ActivityIndicator size="small" color={colors.textMuted} style={{ marginTop: 4 }} />
         ) : (
           planLabel !== '' && (
-            <View style={[styles.badge, { backgroundColor: colors.primary + '20' }]}>
+            <TouchableOpacity
+              onPress={() => navigation.navigate('Upgrade')}
+              accessibilityRole="button"
+              accessibilityLabel="View plans and upgrade"
+              style={[styles.badge, { backgroundColor: colors.primary + '20', flexDirection: 'row', alignItems: 'center', gap: 4 }]}
+            >
               <Text style={[styles.badgeText, { color: colors.primary }]}>{planLabel}</Text>
-            </View>
+              <Ionicons name="chevron-forward" size={12} color={colors.primary} />
+            </TouchableOpacity>
           )
         )}
         {isSuperAdmin && (

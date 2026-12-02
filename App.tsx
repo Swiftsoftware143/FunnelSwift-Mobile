@@ -17,6 +17,7 @@ import ProfileScreen from './app/screens/ProfileScreen';
 import LeadDetailScreen from './app/screens/LeadDetailScreen';
 import KineticCardsScreen from './app/screens/KineticCardsScreen';
 import IntegrationsScreen from './app/screens/IntegrationsScreen';
+import UpgradeScreen from './app/screens/UpgradeScreen';
 
 const Stack = createStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -96,6 +97,11 @@ export default function App() {
                 name="Integrations"
                 component={IntegrationsScreen}
                 options={{ title: 'Integrations' }}
+              />
+              <Stack.Screen
+                name="Upgrade"
+                component={UpgradeScreen}
+                options={{ title: 'Plans & Upgrade' }}
               />
             </Stack.Navigator>
           </NavigationContainer>

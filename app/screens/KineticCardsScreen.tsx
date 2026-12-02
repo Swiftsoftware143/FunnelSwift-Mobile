@@ -34,6 +34,9 @@ export default function KineticCardsScreen({ route, navigation }: any) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [planNotice, setPlanNotice] = useState<string | null>(null);
+  // A 402 is the PLAN gate, not a failure: the customer can do something about it, so the empty
+  // state gets a door to the Upgrade screen instead of a sentence pointing nowhere.
+  const [planGated, setPlanGated] = useState(false);
   const initialTab = route?.params?.tab === 'qrs' ? 'qrs' : 'cards';
   const [activeTab, setActiveTab] = useState<'cards' | 'qrs'>(initialTab);
   const [fullscreenQr, setFullscreenQr] = useState<string | null>(null);
@@ -48,15 +51,18 @@ export default function KineticCardsScreen({ route, navigation }: any) {
       // list, and it must explain itself instead of rendering a silent "No cards yet".
       let cardsRes: any = [];
       let notice: string | null = null;
+      let gated = false;
       try {
         cardsRes = await http.getKineticCards();
       } catch (e: any) {
         notice = e?.status === 402
           ? 'Your current plan does not include Kinetic Cards. Upgrade to create your card.'
           : e?.message || 'Could not load your cards.';
+        gated = e?.status === 402;
       }
       const qrsRes: any = await http.getKineticQrCodes().catch(() => []);
       setPlanNotice(notice);
+      setPlanGated(gated);
       // The LIVE shapes (measured 2026-11-30 against /api/v1 on this app):
       //   GET /kinetic/cards -> { "cards": [...] }   GET /kinetic/qr -> [ ... ]  (a bare array)
       // This screen used to read `cardsRes.data` and `qrsRes.data`, neither of which the API
@@ -153,6 +159,15 @@ export default function KineticCardsScreen({ route, navigation }: any) {
               <Text style={[styles.emptySubtitle, { color: colors.textMuted }]}>
                 {planNotice || 'Create cards in the FunnelSwift web dashboard'}
               </Text>
+              {planGated && (
+                <TouchableOpacity
+                  style={[styles.upgradeBtn, { backgroundColor: colors.primary }]}
+                  onPress={() => navigation.navigate('Upgrade')}
+                >
+                  <Ionicons name="arrow-up-circle" size={16} color="#fff" />
+                  <Text style={styles.upgradeBtnText}>See plans</Text>
+                </TouchableOpacity>
+              )}
             </View>
           ) : (
             cards.map(card => (
@@ -360,4 +375,14 @@ const styles = StyleSheet.create({
   emptyState: { alignItems: 'center', paddingTop: 60 },
   emptyTitle: { fontSize: 18, fontWeight: '600', marginTop: 16 },
   emptySubtitle: { fontSize: 13, marginTop: 6, textAlign: 'center' },
+  upgradeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 10,
+    marginTop: 14,
+  },
+  upgradeBtnText: { color: '#fff', fontSize: 14, fontWeight: '600' },
 });

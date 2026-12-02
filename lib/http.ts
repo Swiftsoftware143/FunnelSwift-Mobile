@@ -448,6 +448,77 @@ export function getIncentiveSwiftConfig() {
   }>('/incentiveswift/config');
 }
 
+// ── Plans and plan requests — the Upgrade surface ──
+//
+// A workspace the plan gates READ, but until now there was no door to change it: the Kinetic
+// screen said "Upgrade to create your card" and the profile printed the tier, while the app
+// held no way to ask for a paid one. These four calls are the same contract the web Upgrade
+// screen uses (measured live 2026-12-02):
+//   GET  /public/plans        -> { plans: [...], payment_instructions }   (public, no auth)
+//   POST /plan-requests       -> 201 { id, plan_label, term_label, status: "open", acknowledged }
+//   GET  /plan-requests       -> { requests: [...], payment_instructions }
+//   DELETE /plan-requests/:id -> 200 { status: "withdrawn", withdrawn: true }
+//
+// `acknowledged` is the server's own answer to "did a receipt leave?" — false when the mail was
+// withheld (a probe address) or failed. The screen must not promise a receipt the server did not
+// send, so it branches on this field instead of assuming the mail went out.
+
+export type PublicPlan = {
+  name: string;
+  slug: string;
+  price: number;
+  annual_price: number;
+  billing_cycle: string;
+  side: string; // "main" (Capture) | "kinetic" | "both"
+  limits?: {
+    leads?: number | null;
+    tags?: number | null;
+    ocr_scans?: number | null;
+    forms?: number | null;
+    custom_domains?: number | null;
+  } | null;
+};
+
+export function getPublicPlans() {
+  return request<{ plans: PublicPlan[]; payment_instructions?: string | null }>('/public/plans');
+}
+
+export function getMyPlanRequests() {
+  return request<{ requests: any[]; payment_instructions?: string | null }>('/plan-requests');
+}
+
+export function requestPlan(planSlug: string, billingCycle: 'monthly' | 'yearly', note?: string) {
+  return request<{
+    id?: string;
+    plan_slug?: string;
+    plan_name?: string;
+    plan_label?: string;
+    term_label?: string;
+    term_price?: number;
+    billing_cycle?: string;
+    status?: string;
+    acknowledged?: boolean;
+    message?: string;
+  }>('/plan-requests', {
+    method: 'POST',
+    body: JSON.stringify({
+      plan_slug: planSlug,
+      billing_cycle: billingCycleToServer(billingCycle),
+      ...(note && note.trim() ? { note: note.trim() } : {}),
+    }),
+  });
+}
+
+function billingCycleToServer(c: 'monthly' | 'yearly') {
+  return c === 'yearly' ? 'yearly' : 'monthly';
+}
+
+export function withdrawPlanRequest(id: string) {
+  return request<{ status?: string; withdrawn?: boolean }>('/plan-requests/' + id, {
+    method: 'DELETE',
+  });
+}
+
 // ── Campaigns (fetched directly from IncentiveSwift API) ──
 export async function getCampaigns(): Promise<{ campaigns: any[] }> {
   const config = await getIncentiveSwiftConfig();
