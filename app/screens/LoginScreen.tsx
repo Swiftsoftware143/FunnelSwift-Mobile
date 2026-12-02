@@ -40,7 +40,7 @@ export default function LoginScreen({ navigation }: any) {
   const [initialPw, setInitialPw] = useState('');
   const [savingInitial, setSavingInitial] = useState(false);
 
-  const { signIn, savedAccounts, switchAccount, removeSavedAccount, signOut } = useAuth();
+  const { signIn, savedAccounts, switchAccount, removeSavedAccount, signOut, adoptSession } = useAuth();
   const { colors } = useTheme();
 
   async function handleLogin() {
@@ -118,7 +118,7 @@ export default function LoginScreen({ navigation }: any) {
         return;
       }
 
-      await http.setToken(result.token);
+      await adoptSession(result.user, result.token);
       Alert.alert(
         'Account created',
         `We emailed your login details to ${regEmail}. Use that password to sign in on another device — you can change it any time in Profile → Account Settings.`,

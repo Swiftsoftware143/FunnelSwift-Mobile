@@ -22,6 +22,8 @@ type AuthContextType = {
   loading: boolean;
   savedAccounts: SavedAccount[];
   signIn: (email: string, password: string) => Promise<{ error: any }>;
+  /** Take the session and user a signup door returned — so the app knows WHO is signed in. */
+  adoptSession: (userData: User, token: string) => Promise<void>;
   signOut: () => Promise<void>;
   switchAccount: (email: string) => Promise<void>;
   removeSavedAccount: (email: string) => Promise<void>;
@@ -104,6 +106,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
+  /**
+   * Adopt a session minted by signup (no password is known yet, so `signIn` cannot be used).
+   *
+   * The old register flow stored the token and jumped to Main without telling AuthContext anything,
+   * so every screen that asks `user` rendered signed-out copy — the home screen greeted a brand-new
+   * customer as "Hello, User!" until the app was restarted and the token was re-read.
+   */
+  async function adoptSession(userData: User, token: string) {
+    await http.setToken(token);
+    setUser(userData);
+    setIsSuperAdmin(userData.role === 'admin');
+    const updated = [
+      ...savedAccounts.filter(a => a.email !== userData.email),
+      {
+        email: userData.email,
+        name: userData.name || userData.email,
+        token,
+        tenant_id: userData.tenant_id,
+      },
+    ];
+    setSavedAccounts(updated);
+    await storeSavedAccounts(updated);
+  }
+
   async function signOut() {
     await http.removeToken();
     setUser(null);
@@ -144,7 +170,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, savedAccounts, signIn, signOut, switchAccount, removeSavedAccount, isSuperAdmin }}
+      value={{ user, loading, savedAccounts, signIn, adoptSession, signOut, switchAccount, removeSavedAccount, isSuperAdmin }}
     >
       {children}
     </AuthContext.Provider>
