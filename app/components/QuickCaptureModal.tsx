@@ -14,6 +14,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
+import { captureDisposition } from '../../lib/captureQueue';
 
 interface QuickCaptureModalProps {
   visible: boolean;
@@ -56,10 +57,18 @@ export default function QuickCaptureModal({ visible, onClose, onCaptured }: Quic
       resetForm();
       onClose();
     } catch (err: any) {
-      // If network error, save offline
-      if (err.message?.includes('Network') || err.message?.includes('fetch') || err.name === 'ApiError' && err.status === 0) {
+      // Hold the capture whenever the CRM did NOT store it — no signal, an expired session, or a
+      // server failure. The old test matched the error TEXT ("Network"/"fetch"), so a 401 or a 5xx
+      // dropped the lead the rep had just typed.
+      const status = typeof err?.status === 'number' ? err.status : null;
+      if (captureDisposition(status) === 'hold') {
         await http.addPendingLead(payload);
-        Alert.alert('Saved Offline', 'Lead will sync when you\'re back online.');
+        Alert.alert(
+          'Saved Offline',
+          status === 401
+            ? 'Your session expired — the lead is on your phone and will sync after you sign in.'
+            : "Lead will sync when you're back online.",
+        );
         onCaptured?.();
         resetForm();
         onClose();

@@ -17,6 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../lib/AuthContext';
 import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
+import { captureDisposition } from '../../lib/captureQueue';
 import BusinessCardScanner, { ScannedCardData } from '../components/BusinessCardScanner';
 import QRCodeScanner, { QRScannedData } from '../components/QRCodeScanner';
 import BulkImportScreen from '../components/BulkImportScreen';
@@ -249,20 +250,28 @@ export default function CaptureScreen() {
       // A rep in the field is often out of signal, and this form — the one that carries company,
       // tags and GPS — used to drop the capture with a bare "Error" alert. The offline queue and
       // HomeScreen's auto-sync already exist (Quick Capture writes to them); this path did not.
-      // No HTTP status means the request never reached the server (network/timeout/abort), so keep
-      // the capture on the phone and let the next sync send it.
+      //
+      // A capture is held on the phone whenever the CRM did NOT store it: no signal, an expired
+      // session, or a server failure. Only a validation refusal (which will fail again verbatim) is
+      // reported straight back to the rep.
       const status = typeof err?.status === 'number' ? err.status : null;
-      if (status === null || status === 0) {
+      if (captureDisposition(status) === 'hold') {
         try {
           await http.addPendingLead(payload);
-          Alert.alert('Saved offline', "No signal — this lead is on your phone and will sync automatically.", [
-            { text: 'OK', onPress: () => {
-              setFieldValues({ email: '' });
-              setActiveFields(['email']);
-              setSelectedTags([]);
-              setLeadSource('Walk-in');
-            }}
-          ]);
+          Alert.alert(
+            status === 401 ? 'Saved on this phone' : 'Saved offline',
+            status === 401
+              ? 'Your session expired — this lead is on your phone and will send automatically after you sign in.'
+              : 'No signal — this lead is on your phone and will sync automatically.',
+            [
+              { text: 'OK', onPress: () => {
+                setFieldValues({ email: '' });
+                setActiveFields(['email']);
+                setSelectedTags([]);
+                setLeadSource('Walk-in');
+              }}
+            ]
+          );
           return;
         } catch {
           // fall through to the error alert if the queue itself cannot be written

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import * as http from './http';
 import * as SecureStore from 'expo-secure-store';
 import { onSessionExpired, resetSessionExpiry } from './session';
@@ -59,6 +59,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [sessionExpired, setSessionExpired] = useState(false);
   const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([]);
+  // The listener below is registered once, so it reads the signed-in address from a ref rather than
+  // from a stale closure.
+  const currentEmail = useRef<string | null>(null);
+  useEffect(() => {
+    currentEmail.current = user?.email ?? null;
+  }, [user]);
 
   useEffect(() => {
     (async () => {
@@ -95,6 +101,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(null);
       setIsSuperAdmin(false);
       setSessionExpired(true);
+      // The saved copy of this session is dead too. Drop it so "Switch Account" cannot offer a login
+      // that is guaranteed to fail; the password is still the way back in.
+      const email = currentEmail.current;
+      if (email) {
+        setSavedAccounts(prev => {
+          const next = prev.filter(a => a.email !== email);
+          if (next.length !== prev.length) void storeSavedAccounts(next);
+          return next;
+        });
+      }
     });
   }, []);
 
