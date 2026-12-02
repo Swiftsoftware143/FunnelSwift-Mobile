@@ -13,7 +13,6 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../lib/ThemeContext';
-import * as SecureStore from 'expo-secure-store';
 import * as http from '../../lib/http';
 
 export interface ScannedCardData {
@@ -41,9 +40,12 @@ interface Props {
   onScanComplete: (data: ScannedCardData, tags: Tag[]) => void;
   onClose: () => void;
   availableTags: Tag[];
+  // The plan door. A workspace whose plan's card-scan allowance is used up is not a broken
+  // scanner: the server says so in a sentence and names the plan that raises the ceiling.
+  onUpgrade?: () => void;
 }
 
-export default function BusinessCardScanner({ onScanComplete, onClose, availableTags }: Props) {
+export default function BusinessCardScanner({ onScanComplete, onClose, availableTags, onUpgrade }: Props) {
   const [permission, requestPermission] = useCameraPermissions();
   const [scanning, setScanning] = useState(false);
   const [imageUri, setImageUri] = useState<string | null>(null);
@@ -97,44 +99,49 @@ export default function BusinessCardScanner({ onScanComplete, onClose, available
   async function processImage(base64: string) {
     setProcessing(true);
     try {
-      // Try backend OCR first
-      const token = await SecureStore.getItemAsync('funnelswift_auth_token');
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-
-      // 30s timeout to prevent hanging on slow upload
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 30000);
-
-      const response = await fetch('https://funnelswift.net/api/v1/ocr/parse-card', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ image_base64: base64 }),
-        signal: controller.signal,
-      });
-      clearTimeout(timeout);
-
-      if (response.ok) {
-        const result = await response.json();
-        // Backend returns: { name, email, phone, company, title, raw_text }
-        if (result && (result.name || result.email || result.phone || result.company)) {
-          const nameParts = (result.name || '').split(' ');
-          const data: ScannedCardData = {
-            business_name: result.company || '',
-            first_name: nameParts[0] || '',
-            last_name: nameParts.slice(1).join(' ') || '',
-            email: result.email || '',
-            phone: result.phone || '',
-            title: result.title || '',
-          };
-          setScannedData(data);
-          setShowTagSelector(true);
-          return;
-        }
+      // The shared client, not a hand-rolled fetch: this call used to hardcode the production URL,
+      // repeat the token key, and discard the server's own error — so an exhausted card-scan
+      // allowance (a 402 that names the plan raising it) was reported as "OCR service
+      // unavailable", i.e. the customer was told the scanner is broken when they had simply used
+      // their plan's scans (measured 2026-12-02). `request()` also handles a dead session (401).
+      const result = await http.ocrParseCard(base64);
+      // Backend returns: { name, email, phone, company, title, raw_text }
+      if (result && (result.name || result.email || result.phone || result.company)) {
+        const nameParts = (result.name || '').split(' ');
+        const data: ScannedCardData = {
+          business_name: result.company || '',
+          first_name: nameParts[0] || '',
+          last_name: nameParts.slice(1).join(' ') || '',
+          email: result.email || '',
+          phone: result.phone || '',
+          title: result.title || '',
+        };
+        setScannedData(data);
+        setShowTagSelector(true);
+        return;
       }
 
       throw new Error('OCR service unavailable');
     } catch (err: any) {
+      if (err?.status === 402) {
+        // The plan gate, in the server's own words (it names the plan and its price). The customer
+        // can act on it, so give them the door instead of blaming the scanner.
+        Alert.alert(
+          'Card scans used up',
+          err.message || 'Your plan’s card-scan allowance is used up.',
+          [
+            ...(onUpgrade ? [{ text: 'See plans', onPress: onUpgrade }] : []),
+            {
+              text: 'Enter manually',
+              onPress: () => {
+                onScanComplete({ first_name: 'Scanned' }, []);
+                onClose();
+              },
+            },
+          ]
+        );
+        return;
+      }
       // Let user fill manually
       Alert.alert(
         'Scan Failed',

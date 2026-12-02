@@ -59,7 +59,7 @@ const FIELD_DEFAULTS: Record<string, { placeholder: string; keyboard?: any }> = 
 
 const LEAD_SOURCES = ['Walk-in', 'Referral', 'Website', 'Event', 'Social Media', 'Cold Call', 'Email', 'Other'];
 
-export default function CaptureScreen() {
+export default function CaptureScreen({ navigation }: any) {
   const [activeFields, setActiveFields] = useState<string[]>(['email']);
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({ email: '' });
   const [leadSource, setLeadSource] = useState('Walk-in');
@@ -652,6 +652,10 @@ export default function CaptureScreen() {
           onScanComplete={handleScanComplete}
           onClose={() => setShowScanner(false)}
           availableTags={availableTags}
+          onUpgrade={() => {
+            setShowScanner(false);
+            navigation.navigate('Upgrade');
+          }}
         />
       </Modal>
     </KeyboardAvoidingView>
