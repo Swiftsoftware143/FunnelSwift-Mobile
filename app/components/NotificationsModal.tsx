@@ -17,15 +17,21 @@ interface Props {
   onClose: () => void;
 }
 
+/**
+ * Lead notification preference — the ONE switch this workspace really has (2026-12-03).
+ *
+ * This screen used to offer five switches (`newLeadEmail`, `newLeadPush`, `dailyDigest`,
+ * `weeklyReport`, `marketingEmails`) and wrote each as its own `tenant_settings` key. Nothing on
+ * the server ever read those keys: both capture paths (funnel and Kinetic card) read exactly one
+ * setting, `lead_notifications` `{enabled: bool}` — the same row the web console writes. So a
+ * customer who switched "New Lead Email" off kept getting an email for every lead, and the other
+ * four switches promised mail no code sends. This screen now mirrors the server: one switch, the
+ * row the send path reads, ABSENT means ON exactly as the server treats a workspace that never
+ * touched it.
+ */
 export default function NotificationsModal({ onClose }: Props) {
   const { colors } = useTheme();
-  const [settings, setSettings] = useState<Record<string, boolean>>({
-    newLeadEmail: true,
-    newLeadPush: true,
-    dailyDigest: false,
-    weeklyReport: true,
-    marketingEmails: false,
-  });
+  const [leadAlertsOn, setLeadAlertsOn] = useState(true);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -35,65 +41,43 @@ export default function NotificationsModal({ onClose }: Props) {
 
   async function loadSettings() {
     try {
-      const data = await http.getSettings();
-      if (data && typeof data === 'object') {
-        setSettings(prev => ({ ...prev, ...data }));
+      // getSettings maps the API's [{key,value}] rows to { [key]: value }, so the send path's own
+      // document arrives here untouched: absent = ON, `{enabled:false}` = off (the shape the web
+      // console writes), and a bare boolean is honoured too because the server accepts both.
+      const all = await http.getSettings();
+      const raw = all ? all['lead_notifications'] : undefined;
+      let on = true;
+      if (raw && typeof raw === 'object') {
+        on = (raw as any).enabled !== false;
+      } else if (typeof raw === 'boolean') {
+        on = raw;
       }
+      setLeadAlertsOn(on);
     } catch {
-      // Settings endpoint may not exist — use defaults
+      // A failed read leaves the server's default (ON) on screen. It never invents "off": a
+      // customer who turned alerts off would otherwise be shown the opposite of what the send
+      // path does.
+      setLeadAlertsOn(true);
     } finally {
       setLoading(false);
     }
   }
 
-  async function handleToggle(key: string, value: boolean) {
-    const updated = { ...settings, [key]: value };
-    setSettings(updated);
-
+  async function handleToggle(value: boolean) {
+    const previous = leadAlertsOn;
+    setLeadAlertsOn(value);
     setSaving(true);
     try {
-      await http.updateSettings({ [key]: value });
+      // The exact row the capture handlers read (`lead_notifications` -> {enabled}); the same
+      // document the web console's Settings screen writes, so the two surfaces cannot disagree.
+      await http.updateSettings({ lead_notifications: { enabled: value } });
     } catch (err: any) {
-      // Revert on failure
-      setSettings(prev => ({ ...prev, [key]: !value }));
-      Alert.alert('Error', err.message || 'Failed to update setting.');
+      setLeadAlertsOn(previous);
+      Alert.alert('Not saved', err?.message || 'That setting could not be saved. Please try again.');
     } finally {
       setSaving(false);
     }
   }
-
-  const notificationItems = [
-    {
-      key: 'newLeadEmail',
-      icon: 'mail' as const,
-      title: 'New Lead Email',
-      description: 'Get an email when a new lead is captured',
-    },
-    {
-      key: 'newLeadPush',
-      icon: 'notifications' as const,
-      title: 'Push Notifications',
-      description: 'Push notification when a lead is captured',
-    },
-    {
-      key: 'dailyDigest',
-      icon: 'calendar' as const,
-      title: 'Daily Digest',
-      description: 'Daily summary of all captured leads',
-    },
-    {
-      key: 'weeklyReport',
-      icon: 'bar-chart' as const,
-      title: 'Weekly Report',
-      description: 'Weekly stats and performance report',
-    },
-    {
-      key: 'marketingEmails',
-      icon: 'megaphone' as const,
-      title: 'Marketing & Updates',
-      description: 'Product updates, tips, and promotions',
-    },
-  ];
 
   if (loading) {
     return (
@@ -117,36 +101,43 @@ export default function NotificationsModal({ onClose }: Props) {
           <Ionicons name="close" size={28} color={colors.text} />
         </TouchableOpacity>
         <Text style={[styles.title, { color: colors.text }]}>Notifications</Text>
-        {saving && <ActivityIndicator size="small" color={colors.primary} />}
-        {!saving && <View style={{ width: 28 }} />}
+        {saving ? (
+          <ActivityIndicator size="small" color={colors.primary} />
+        ) : (
+          <View style={{ width: 28 }} />
+        )}
       </View>
 
       <ScrollView style={styles.content}>
-        <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>
-          Manage your notification preferences
-        </Text>
+        <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>Lead alerts</Text>
 
-        {notificationItems.map(item => (
-          <View key={item.key} style={[styles.settingRow, { backgroundColor: colors.surface }]}>
-            <View style={styles.settingInfo}>
-              <View style={[styles.iconBox, { backgroundColor: colors.primary + '20' }]}>
-                <Ionicons name={item.icon} size={20} color={colors.primary} />
-              </View>
-              <View style={styles.settingText}>
-                <Text style={[styles.settingTitle, { color: colors.text }]}>{item.title}</Text>
-                <Text style={[styles.settingDesc, { color: colors.textMuted }]}>
-                  {item.description}
-                </Text>
-              </View>
+        <View style={[styles.settingRow, { backgroundColor: colors.surface }]}>
+          <View style={styles.settingInfo}>
+            <View style={[styles.iconBox, { backgroundColor: colors.primary + '20' }]}>
+              <Ionicons name="mail" size={20} color={colors.primary} />
             </View>
-            <Switch
-              value={settings[item.key] ?? false}
-              onValueChange={val => handleToggle(item.key, val)}
-              trackColor={{ false: '#444', true: colors.primary + '80' }}
-              thumbColor={settings[item.key] ? colors.primary : '#888'}
-            />
+            <View style={styles.settingText}>
+              <Text style={[styles.settingTitle, { color: colors.text }]}>New lead emails</Text>
+              <Text style={[styles.settingDesc, { color: colors.textMuted }]}>
+                When a visitor fills one of your funnels or cards, we email this workspace's owner
+                address. Switch it off and the lead still lands in the Leads screen — you just do
+                not get the mail.
+              </Text>
+            </View>
           </View>
-        ))}
+          <Switch
+            value={leadAlertsOn}
+            onValueChange={handleToggle}
+            disabled={saving}
+            trackColor={{ false: '#444', true: colors.primary + '80' }}
+            thumbColor={leadAlertsOn ? colors.primary : '#888'}
+          />
+        </View>
+
+        <Text style={[styles.footer, { color: colors.textMuted }]}>
+          The notification goes to your account email. Sender name, branding and the exact mail your
+          workspace sends are managed from the web console.
+        </Text>
 
         <View style={{ height: 40 }} />
       </ScrollView>
@@ -180,4 +171,5 @@ const styles = StyleSheet.create({
   settingText: { marginLeft: 12, flex: 1 },
   settingTitle: { fontSize: 15, fontWeight: '600' },
   settingDesc: { fontSize: 12, marginTop: 2, lineHeight: 16 },
+  footer: { fontSize: 12, lineHeight: 17, marginTop: 12 },
 });
