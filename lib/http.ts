@@ -642,3 +642,67 @@ export async function syncOfflineLeads(onProgress?: (synced: number, total: numb
 
   return { synced, failed, remaining: remaining.length };
 }
+
+/**
+ * A request that reports the STATUS instead of taking a 401 as a lost session.
+ *
+ * `request()` above is right for every route that authenticates by bearer alone: a 401 means the
+ * session died, so it drops the token and tells the app to sign out. That rule is wrong for the
+ * routes that ALSO verify the customer's password — `POST /auth/close-account` answers
+ * 401 "Your password is incorrect" for a mistyped password, and routing that through `request()`
+ * would sign the customer out of the app in the middle of the form they are filling in. Measured
+ * contract against FunnelSwift (2026-12-03): wrong confirm -> 400, wrong password -> 401, both
+ * right -> 200 {status: "account_closed"}.
+ */
+export async function requestChecked<T = any>(
+  endpoint: string,
+  options: RequestInit = {},
+): Promise<{ status: number; body: T | null; error: string | null }> {
+  const token = await getToken();
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  Object.assign(headers, (options.headers as Record<string, string>) || {});
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30000);
+  try {
+    const response = await fetch(`${API_BASE}${endpoint}`, {
+      ...options,
+      headers,
+      signal: controller.signal,
+    });
+    let body: any = null;
+    try {
+      body = await response.json();
+    } catch {
+      body = null;
+    }
+    const error =
+      response.ok
+        ? null
+        : ((body && (body.error || body.message)) || `Request failed (${response.status})`);
+    return { status: response.status, body: body as T | null, error };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/**
+ * Close the signed-in owner's own account (2026-12-03).
+ *
+ * The server treats a closure as a STATE, not a delete: `closed_at` is recorded, every session and
+ * API key for the workspace is retired, sign-in refuses the account by name, and the data is erased
+ * on the 30-day timer. The password proves the person holding the session is the owner, and the
+ * typed word is judged server-side as well as here, so a bare API call cannot close a workspace.
+ *
+ * This is the in-app exit door Apple's 5.1.1(v) requires of any app that offers account creation;
+ * until now the app's "Privacy & Security" item only told the customer to email support.
+ */
+export async function closeAccount(password: string, confirm: string) {
+  return requestChecked<{ status?: string; closed_at?: string }>('/auth/close-account', {
+    method: 'POST',
+    body: JSON.stringify({ password, confirm }),
+  });
+}

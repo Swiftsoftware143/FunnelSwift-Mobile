@@ -15,6 +15,7 @@ import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
 import AccountSettingsModal from '../components/AccountSettingsModal';
 import NotificationsModal from '../components/NotificationsModal';
+import PrivacySecurityModal from '../components/PrivacySecurityModal';
 import appJson from '../../app.json';
 
 // The version this build actually is. It used to be the literal "v1.0.5" on this screen while the
@@ -28,6 +29,7 @@ export default function ProfileScreen({ navigation }: any) {
   const { colors } = useTheme();
   const [showAccountSettings, setShowAccountSettings] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
+  const [showPrivacy, setShowPrivacy] = useState(false);
   // The profile picture and the workspace's plan both live on the server and are read from
   // /auth/me — never cached on the device, so a picture uploaded on web appears here, and a plan
   // changed in the console is what this screen says.
@@ -113,12 +115,10 @@ export default function ProfileScreen({ navigation }: any) {
     {
       icon: 'shield-checkmark' as const,
       title: 'Privacy & Security',
-      onPress: () => {
-        Alert.alert(
-          'Privacy & Security',
-          'Session tokens are stored securely on-device. All data is encrypted in transit. Contact support for account deletion or data export requests.'
-        );
-      },
+      // The exit door (2026-12-03): the in-app account closure Apple's 5.1.1(v) requires of an app
+      // that offers account creation, plus a truthful pointer to the web console's data download.
+      // This item used to be a one-line Alert telling the customer to email support.
+      onPress: () => setShowPrivacy(true),
     },
     {
       icon: 'help-circle' as const,
@@ -211,6 +211,16 @@ export default function ProfileScreen({ navigation }: any) {
 
       <Modal visible={showNotifications} animationType="slide" onRequestClose={() => setShowNotifications(false)}>
         <NotificationsModal onClose={() => setShowNotifications(false)} />
+      </Modal>
+
+      <Modal visible={showPrivacy} animationType="slide" onRequestClose={() => setShowPrivacy(false)}>
+        <PrivacySecurityModal
+          onClose={() => setShowPrivacy(false)}
+          onClosed={() => {
+            setShowPrivacy(false);
+            navigation.replace('Login');
+          }}
+        />
       </Modal>
     </View>
   );
