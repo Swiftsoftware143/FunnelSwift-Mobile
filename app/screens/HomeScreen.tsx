@@ -25,6 +25,12 @@ export default function HomeScreen({ navigation }: any) {
   // know today; the figure is written only by the push path, so an unconfigured workspace
   // reads 0 and this banner stays away rather than guessing.
   const [crmFailed, setCrmFailed] = useState<{ count: number; reason: string | null } | null>(null);
+  // The five most recent captures, read from the SAME list the Leads tab reads. Home used to show
+  // only counts, so "what came in while I was on site?" meant switching tabs. Rows come from
+  // GET /leads?per_page=5 (proved live 2026-12-04: {data,total,page,per_page}, each row carrying
+  // name/company/stage/created_at) and tap straight through to the detail screen.
+  const [recentLeads, setRecentLeads] = useState<any[]>([]);
+  const [recentLoaded, setRecentLoaded] = useState(false);
 
   // Check for offline leads and try to sync
   useEffect(() => {
@@ -43,6 +49,7 @@ export default function HomeScreen({ navigation }: any) {
   useFocusEffect(
     useCallback(() => {
       refreshStats();
+      refreshRecent();
       checkPendingLeads();
     }, [])
   );
@@ -69,6 +76,20 @@ export default function HomeScreen({ navigation }: any) {
       // silent
     }
   }
+
+  // Recent captures — the same door the Leads tab uses, capped to the five newest. A failed read
+  // leaves the rows already on screen; it never blanks the section or claims "no leads".
+  const refreshRecent = useCallback(async () => {
+    try {
+      const res: any = await http.getLeads({ per_page: 5 });
+      const rows = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
+      setRecentLeads(rows);
+    } catch {
+      // silent
+    } finally {
+      setRecentLoaded(true);
+    }
+  }, []);
 
   async function checkPendingLeads() {
     try {
@@ -102,6 +123,7 @@ export default function HomeScreen({ navigation }: any) {
 
   async function handleQuickCaptured() {
     refreshStats();
+    refreshRecent();
     checkPendingLeads();
   }
 
@@ -236,6 +258,44 @@ export default function HomeScreen({ navigation }: any) {
           <Text style={[styles.syncNoticeText, { color: colors.text }]}>{syncNotice}</Text>
         </TouchableOpacity>
       )}
+
+      <View style={styles.recentHeader}>
+        <Text style={[styles.sectionTitle, { color: colors.text, marginBottom: 0 }]}>Latest Leads</Text>
+        <TouchableOpacity onPress={() => navigation.navigate('Leads')}>
+          <Text style={[styles.recentSeeAll, { color: colors.primary }]}>See all</Text>
+        </TouchableOpacity>
+      </View>
+
+      {recentLeads.length === 0
+        ? recentLoaded && (
+            <Text style={[styles.recentEmpty, { color: colors.textMuted }]}>
+              No leads yet — tap the flash to capture your first one.
+            </Text>
+          )
+        : recentLeads.map((lead: any) => {
+            const label = lead.name || lead.email || 'Unnamed lead';
+            const sub = lead.company || lead.stage || lead.email || '';
+            return (
+              <TouchableOpacity
+                key={lead.id}
+                style={[styles.recentRow, { backgroundColor: colors.surface }]}
+                onPress={() => navigation.navigate('LeadDetail', { lead })}
+              >
+                <View style={[styles.recentAvatar, { backgroundColor: colors.primary + '20' }]}>
+                  <Text style={[styles.recentInitial, { color: colors.primary }]}>
+                    {label.trim().charAt(0).toUpperCase()}
+                  </Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.recentName, { color: colors.text }]} numberOfLines={1}>{label}</Text>
+                  {!!sub && (
+                    <Text style={[styles.recentSub, { color: colors.textMuted }]} numberOfLines={1}>{sub}</Text>
+                  )}
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+              </TouchableOpacity>
+            );
+          })}
 
       <Text style={[styles.sectionTitle, { color: colors.text }]}>Quick Actions</Text>
 
@@ -390,4 +450,21 @@ const styles = StyleSheet.create({
   actionText: { flex: 1, marginLeft: 14 },
   actionTitle: { fontSize: 16, fontWeight: '600' },
   actionDescription: { fontSize: 13, marginTop: 2 },
+  recentHeader: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  recentSeeAll: { fontSize: 13, fontWeight: '600' },
+  recentEmpty: { fontSize: 13, lineHeight: 18, marginBottom: 20 },
+  recentRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+    padding: 12, borderRadius: 12, marginBottom: 8,
+  },
+  recentAvatar: {
+    width: 38, height: 38, borderRadius: 19,
+    justifyContent: 'center', alignItems: 'center',
+  },
+  recentInitial: { fontSize: 16, fontWeight: '700' },
+  recentName: { fontSize: 15, fontWeight: '600' },
+  recentSub: { fontSize: 12, marginTop: 2 },
 });
