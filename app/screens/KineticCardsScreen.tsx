@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   View,
   Text,
@@ -16,6 +16,7 @@ import {
   Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
 
@@ -41,9 +42,15 @@ export default function KineticCardsScreen({ route, navigation }: any) {
   const [activeTab, setActiveTab] = useState<'cards' | 'qrs'>(initialTab);
   const [fullscreenQr, setFullscreenQr] = useState<string | null>(null);
 
-  useEffect(() => {
-    fetchData();
-  }, []);
+  // Cards are created and edited in the web console, and the QR list is minted there too, so a
+  // phone that loaded this tab once showed an empty screen for the rest of the app's life. Refresh
+  // whenever the tab regains focus; the lists already painted stay until the fresh answer arrives
+  // (`loading` is only true for the very first load, so returning here never flashes a spinner).
+  useFocusEffect(
+    useCallback(() => {
+      fetchData();
+    }, []),
+  );
 
   async function fetchData() {
     try {

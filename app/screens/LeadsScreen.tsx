@@ -14,6 +14,7 @@ import {
   PanResponder,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
 
@@ -99,10 +100,26 @@ export default function LeadsScreen({ navigation }: any) {
     [debouncedSearch, activeFilter],
   );
 
-  useEffect(() => {
-    setLoading(true);
-    loadPage(1, true);
-  }, [loadPage]);
+  // The list is a LIVE view of the CRM, not a snapshot taken when the tab was first opened. Its
+  // rows are changed from three places the rep reaches without leaving the app: the detail screen
+  // (a lead deleted, or edited), the capture screen (a lead just added), and the offline queue
+  // draining when the phone comes back online. A bottom-tab screen stays mounted, so loading only
+  // on mount meant a deleted lead stayed on the list — tap it and the detail screen answered 404 —
+  // and a capture made a minute earlier was missing until the app was restarted. Refresh on focus
+  // instead, silently: the rows already painted stay until the fresh page answers, so returning to
+  // the tab never blanks the list.
+  const firstLoad = useRef(true);
+  useFocusEffect(
+    useCallback(() => {
+      if (firstLoad.current) {
+        firstLoad.current = false;
+        setLoading(true);
+      }
+      // Page 1 with the rep's active search and stage filter: a refreshed view has to be the same
+      // question, not a cleared one.
+      loadPage(1, true);
+    }, [loadPage]),
+  );
 
   // The user's own filter is applied by the server, so this list is exactly what it asked for.
   const filteredLeads = leads;
