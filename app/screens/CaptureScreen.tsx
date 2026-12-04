@@ -17,7 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../lib/AuthContext';
 import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
-import { captureDisposition } from '../../lib/captureQueue';
+import { captureDisposition, isPlanRefusal } from '../../lib/captureQueue';
 import BusinessCardScanner, { ScannedCardData } from '../components/BusinessCardScanner';
 import QRCodeScanner, { QRScannedData } from '../components/QRCodeScanner';
 import BulkImportScreen from '../components/BulkImportScreen';
@@ -227,6 +227,17 @@ export default function CaptureScreen({ navigation }: any) {
       return true;
     } catch (err: any) {
       const status = typeof err?.status === 'number' ? err.status : null;
+      if (isPlanRefusal(status)) {
+        Alert.alert(
+          'Plan limit reached',
+          err?.message || 'Your plan does not include more leads. Open Plans to raise the limit.',
+          [
+            { text: 'Not now', style: 'cancel' },
+            { text: 'See plans', onPress: () => navigation.navigate('Upgrade') },
+          ]
+        );
+        return false;
+      }
       if (captureDisposition(status) === 'hold') {
         try {
           await http.addPendingLead(payload);
@@ -323,6 +334,20 @@ export default function CaptureScreen({ navigation }: any) {
       // session, or a server failure. Only a validation refusal (which will fail again verbatim) is
       // reported straight back to the rep.
       const status = typeof err?.status === 'number' ? err.status : null;
+      // A plan refusal is neither transient nor the rep's fault: the workspace is at its lead
+      // allowance. The typed lead stays in the form (nothing is queued for a retry that cannot
+      // succeed) and the alert offers the door to the plans, named by the server's own sentence.
+      if (isPlanRefusal(status)) {
+        Alert.alert(
+          'Plan limit reached',
+          err?.message || 'Your plan does not include more leads. Open Plans to raise the limit.',
+          [
+            { text: 'Not now', style: 'cancel' },
+            { text: 'See plans', onPress: () => navigation.navigate('Upgrade') },
+          ]
+        );
+        return;
+      }
       if (captureDisposition(status) === 'hold') {
         try {
           await http.addPendingLead(payload);

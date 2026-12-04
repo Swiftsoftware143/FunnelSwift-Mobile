@@ -5,6 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 // Import legacy for fallback (SDK 57 moved to legacy)
 import { readAsStringAsync as legacyReadAsString } from 'expo-file-system/legacy';
 import { notifySessionExpired } from './session';
+import { isPlanRefusal } from './captureQueue';
 
 export async function compressAndEncode(uri: string): Promise<string> {
   try {
@@ -603,13 +604,17 @@ function queueKey(entry: any): string {
  * that is not one of those — the refused ones plus anything captured concurrently. Nothing is
  * lost, and a permanently-refused entry stays visible instead of retrying invisibly.
  */
-export async function syncOfflineLeads(onProgress?: (synced: number, total: number) => void): Promise<{ synced: number; failed: number; remaining: number }> {
+export async function syncOfflineLeads(onProgress?: (synced: number, total: number) => void): Promise<{ synced: number; failed: number; blocked: number; blockedMessage: string | null; remaining: number }> {
   const queue = await getPendingLeads();
-  if (queue.length === 0) return { synced: 0, failed: 0, remaining: 0 };
+  if (queue.length === 0) return { synced: 0, failed: 0, blocked: 0, blockedMessage: null, remaining: 0 };
 
   let synced = 0;
   const saved = new Set<string>();
   let failed = 0;
+  // A refusal the PLAN caused (402) is not a transient failure: the same capture will be refused
+  // verbatim until the workspace changes tier, so the screen must not promise it will "retry".
+  let blocked = 0;
+  let blockedMessage: string | null = null;
 
   for (let i = 0; i < queue.length; i++) {
     const entry = queue[i];
@@ -625,6 +630,9 @@ export async function syncOfflineLeads(onProgress?: (synced: number, total: numb
       if (e?.status === 400 && /already exists/i.test(String(e?.message || ''))) {
         synced++;
         saved.add(queueKey(entry));
+      } else if (isPlanRefusal(e?.status)) {
+        blocked++;
+        if (!blockedMessage) blockedMessage = String(e?.message || '').trim() || null;
       } else {
         failed++;
       }
@@ -640,7 +648,7 @@ export async function syncOfflineLeads(onProgress?: (synced: number, total: numb
     await AsyncStorage.setItem('offline_leads_queue', JSON.stringify(remaining));
   }
 
-  return { synced, failed, remaining: remaining.length };
+  return { synced, failed, blocked, blockedMessage, remaining: remaining.length };
 }
 
 /**

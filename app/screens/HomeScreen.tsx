@@ -20,6 +20,8 @@ export default function HomeScreen({ navigation }: any) {
   const [pendingCount, setPendingCount] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  // True when the sync notice describes a plan refusal — then the notice itself opens the plans.
+  const [syncNoticeDoor, setSyncNoticeDoor] = useState(false);
   // Captures the workspace's CRM REFUSED (GET /dashboard/stats -> crm_sync_failed /
   // crm_sync_failed_reason). A rep who captures a lead the CRM never accepted has no way to
   // know today; the figure is written only by the push path, so an unconfigured workspace
@@ -107,13 +109,27 @@ export default function HomeScreen({ navigation }: any) {
         if (result.synced > 0) refreshStats();
         // A refused capture is not lost — it stays on this phone and retries — but staying silent
         // about it hides the one thing the rep needs to know: it has not reached the CRM yet.
-        setSyncNotice(
-          result.failed > 0
-            ? (result.failed === 1
-                ? '1 capture could not be saved yet — it is still on this phone and will retry.'
-                : `${result.failed} captures could not be saved yet — they are still on this phone and will retry.`)
-            : null,
-        );
+        //
+        // A PLAN refusal is different and must not borrow that sentence: nothing about waiting or
+        // signal will store it, so "it will retry" would be a promise the app cannot keep. Say what
+        // happened, and make the notice itself the door to the plans.
+        if (result.blocked > 0) {
+          setSyncNoticeDoor(true);
+          setSyncNotice(
+            result.blocked === 1
+              ? '1 capture was refused — your plan does not allow more leads. It is still on this phone. Tap to see plans.'
+              : `${result.blocked} captures were refused — your plan does not allow more leads. They are still on this phone. Tap to see plans.`,
+          );
+        } else {
+          setSyncNoticeDoor(false);
+          setSyncNotice(
+            result.failed > 0
+              ? (result.failed === 1
+                  ? '1 capture could not be saved yet — it is still on this phone and will retry.'
+                  : `${result.failed} captures could not be saved yet — they are still on this phone and will retry.`)
+              : null,
+          );
+        }
         setSyncing(false);
       }
     } catch {
@@ -251,11 +267,23 @@ export default function HomeScreen({ navigation }: any) {
       {syncNotice && (
         <TouchableOpacity
           style={[styles.syncNotice, { backgroundColor: colors.surface, borderColor: '#F59E0B' }]}
-          onPress={() => setSyncNotice(null)}
+          onPress={() => {
+            if (syncNoticeDoor) {
+              setSyncNotice(null);
+              setSyncNoticeDoor(false);
+              navigation.navigate('Upgrade');
+              return;
+            }
+            setSyncNotice(null);
+          }}
           accessibilityRole="button"
+          accessibilityLabel={syncNoticeDoor ? 'See plans to allow more leads' : 'Dismiss'}
         >
           <Ionicons name="alert-circle" size={18} color="#F59E0B" />
           <Text style={[styles.syncNoticeText, { color: colors.text }]}>{syncNotice}</Text>
+          {syncNoticeDoor && (
+            <Ionicons name="chevron-forward" size={16} color="#F59E0B" />
+          )}
         </TouchableOpacity>
       )}
 
@@ -333,6 +361,7 @@ export default function HomeScreen({ navigation }: any) {
         visible={showQuickCapture}
         onClose={() => setShowQuickCapture(false)}
         onCaptured={handleQuickCaptured}
+        onSeePlans={() => navigation.navigate('Upgrade')}
       />
 
       {/* Campaigns Picker Modal */}

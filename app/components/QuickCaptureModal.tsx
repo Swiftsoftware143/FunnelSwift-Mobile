@@ -14,15 +14,17 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
-import { captureDisposition } from '../../lib/captureQueue';
+import { captureDisposition, isPlanRefusal } from '../../lib/captureQueue';
 
 interface QuickCaptureModalProps {
   visible: boolean;
   onClose: () => void;
   onCaptured?: () => void;
+  /** Opens the plans screen when the workspace's plan is what refused the capture (402). */
+  onSeePlans?: () => void;
 }
 
-export default function QuickCaptureModal({ visible, onClose, onCaptured }: QuickCaptureModalProps) {
+export default function QuickCaptureModal({ visible, onClose, onCaptured, onSeePlans }: QuickCaptureModalProps) {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -61,7 +63,18 @@ export default function QuickCaptureModal({ visible, onClose, onCaptured }: Quic
       // server failure. The old test matched the error TEXT ("Network"/"fetch"), so a 401 or a 5xx
       // dropped the lead the rep had just typed.
       const status = typeof err?.status === 'number' ? err.status : null;
-      if (captureDisposition(status) === 'hold') {
+      if (isPlanRefusal(status)) {
+        // The workspace is at its lead allowance. Nothing is queued — a retry cannot succeed —
+        // and the rep gets the door to the plans instead of a bare "Error".
+        Alert.alert(
+          'Plan limit reached',
+          err?.message || 'Your plan does not include more leads. Open Plans to raise the limit.',
+          [
+            { text: 'Not now', style: 'cancel' },
+            { text: 'See plans', onPress: () => { onClose(); onSeePlans?.(); } },
+          ],
+        );
+      } else if (captureDisposition(status) === 'hold') {
         await http.addPendingLead(payload);
         Alert.alert(
           'Saved Offline',
