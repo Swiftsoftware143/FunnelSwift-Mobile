@@ -14,9 +14,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
 import { buildLeadUpdate, currentStageOf, customValue, CUSTOM_FIELD_KEYS } from '../../lib/leadUpdate';
+import { leadStagesFrom } from '../../lib/leadStages';
 import TagSelector from '../components/TagSelector';
-
-const STAGES = ['New', 'Contacted', 'Qualified', 'Proposal', 'Negotiation', 'Closed Won', 'Closed Lost'];
 
 function getStageColor(stage: string) {
   switch (stage) {
@@ -81,6 +80,31 @@ export default function LeadDetailScreen({ route, navigation }: any) {
   const [availableTags, setAvailableTags] = useState<any[]>([]);
   const [editForm, setEditForm] = useState<Record<string, string>>({});
   const [activeFields, setActiveFields] = useState<string[]>([]);
+  // The workspace's own pipeline vocabulary (tenant_settings.lead_stages). The picker used to be
+  // the seven defaults hardcoded in this file, so a workspace that renamed a stage could not move a
+  // lead into it from the phone, and could move one into a stage the workspace does not have.
+  const [settingsMap, setSettingsMap] = useState<Record<string, any> | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    http
+      .getSettings()
+      .then(settings => {
+        if (alive) setSettingsMap(settings);
+      })
+      .catch(() => {
+        // A failed read leaves the default list painted; it never hides the stage picker.
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // The lead's own stage stays in the list even when the workspace has renamed that column, so an
+  // older lead keeps its label and the picker never shows a value outside its own options.
+  // Only `lead.stage` counts here — `lead.status` is a different, lowercase lifecycle and must never
+  // be injected into the pipeline picker as if it were a column.
+  const stageOptions = leadStagesFrom(settingsMap, lead && lead.stage ? String(lead.stage) : undefined);
 
   function addField(key: string) {
     if (!activeFields.includes(key)) {
@@ -215,7 +239,7 @@ export default function LeadDetailScreen({ route, navigation }: any) {
 
         {editing ? (
           <View style={styles.stageSelector}>
-            {STAGES.map(s => (
+            {stageOptions.map(s => (
               <TouchableOpacity
                 key={s}
                 style={[

@@ -17,18 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
-
-type FilterStage = 'all' | 'New' | 'Contacted' | 'Qualified' | 'Proposal' | 'Negotiation' | 'Closed Won' | 'Closed Lost';
-
-const FILTERS: { key: FilterStage; label: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: 'New', label: 'New' },
-  { key: 'Contacted', label: 'Contacted' },
-  { key: 'Qualified', label: 'Qualified' },
-  { key: 'Proposal', label: 'Proposal' },
-  { key: 'Closed Won', label: 'Won' },
-  { key: 'Closed Lost', label: 'Lost' },
-];
+import { DEFAULT_LEAD_STAGES, leadStagesFrom, stageLabel } from '../../lib/leadStages';
 
 function getStageColor(stage: string) {
   switch (stage) {
@@ -55,7 +44,26 @@ export default function LeadsScreen({ navigation }: any) {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [activeFilter, setActiveFilter] = useState<FilterStage>('all');
+  const [activeFilter, setActiveFilter] = useState<string>('all');
+  // The stage chips come from the WORKSPACE's own pipeline (tenant_settings.lead_stages, the list
+  // the console's "Lead Stages" screen writes and GET /leads?stage= matches exactly). They used to
+  // be the seven defaults hardcoded here, so a workspace that renamed a stage had a phone that
+  // could not filter to it — and could filter to a stage it does not have.
+  const [stages, setStages] = useState<string[]>(DEFAULT_LEAD_STAGES);
+  useEffect(() => {
+    let alive = true;
+    http
+      .getSettings()
+      .then(settings => {
+        if (alive) setStages(leadStagesFrom(settings));
+      })
+      .catch(() => {
+        // A failed read leaves the defaults painted; it never blanks the filter row.
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const currentPage = useRef(1);
@@ -324,7 +332,7 @@ export default function LeadsScreen({ navigation }: any) {
       <View style={styles.filterRow}>
         <FlatList
           horizontal
-          data={FILTERS}
+          data={[{ key: 'all', label: 'All' }, ...stages.map(s => ({ key: s, label: stageLabel(s) }))]}
           keyExtractor={f => f.key}
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.filterList}
