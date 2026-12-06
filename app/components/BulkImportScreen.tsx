@@ -16,6 +16,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
+import { withDefaultStage } from '../../lib/captureStage';
 
 interface ImportLead {
   name: string;
@@ -260,6 +261,9 @@ export default function BulkImportScreen({ onClose, onComplete }: Props) {
         if (lead.company) payload.company = lead.company;
         payload.tags = lead.tags;
         payload.source = 'Bulk Import';
+        // The workspace's OWN first stage: the server's fallback is the literal 'New', which is a
+        // column a customised pipeline may not have (measured live 2026-12-06). Cached per run.
+        await withDefaultStage(payload);
 
         await http.createLead(payload);
 

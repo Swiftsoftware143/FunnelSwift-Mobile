@@ -13,6 +13,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
+import { withDefaultStage } from '../../lib/captureStage';
 import * as ExpoFileSystem from 'expo-file-system';
 
 interface BatchItem {
@@ -89,6 +90,15 @@ export default function PhotoGalleryBatch({ onClose }: Props) {
         if (ocrResult.title) leadData.title = ocrResult.title.slice(0, 255);
         leadData.source = 'Photo Gallery Batch';
         leadData.tags = ['Imported'];
+        // A scanned TITLE is not a column on `leads` (CreateLeadRequest has no `title`), so sending
+        // it top-level let serde drop it silently and the card's title was lost on save. It rides
+        // in custom_fields, which the API stores verbatim — the same place the capture form writes.
+        if (leadData.title) {
+          leadData.custom_fields = { title: leadData.title };
+          delete leadData.title;
+        }
+        // The workspace's OWN first stage, never the server's literal 'New' fallback.
+        await withDefaultStage(leadData);
 
         // Only create if we got at least a name or email
         if (leadData.first_name || leadData.email) {

@@ -14,6 +14,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
+import { withDefaultStage } from '../../lib/captureStage';
 import { captureDisposition, isPlanRefusal } from '../../lib/captureQueue';
 
 interface QuickCaptureModalProps {
@@ -51,6 +52,9 @@ export default function QuickCaptureModal({ visible, onClose, onCaptured, onSeeP
     if (lastName) payload.last_name = lastName;
     if (phone.trim()) payload.phone = phone.trim();
     if (email.trim()) payload.email = email.trim();
+    // The workspace's OWN first stage: the server's fallback is the literal 'New', which is a
+    // column a customised pipeline may not have (measured live 2026-12-06).
+    await withDefaultStage(payload);
 
     try {
       // Try online first

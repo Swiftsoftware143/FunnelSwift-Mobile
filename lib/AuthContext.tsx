@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useRef, useState } from 'r
 import * as http from './http';
 import * as SecureStore from 'expo-secure-store';
 import { onSessionExpired, resetSessionExpiry } from './session';
+import { resetCaptureStageCache } from './captureStage';
 
 type SavedAccount = {
   email: string;
@@ -118,6 +119,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const result = await http.login(email, password);
       await http.setToken(result.token);
+      // A different workspace has a different pipeline — never reuse the previous one's stage.
+      resetCaptureStageCache();
 
       const userData: User = result.user;
       setUser(userData);
@@ -148,6 +151,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
    */
   async function adoptSession(userData: User, token: string) {
     await http.setToken(token);
+    resetCaptureStageCache();
     setUser(userData);
     setIsSuperAdmin(userData.role === 'admin');
     setSessionExpired(false);
@@ -167,6 +171,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   async function signOut() {
     await http.removeToken();
+    resetCaptureStageCache();
     setUser(null);
     setIsSuperAdmin(false);
     // A deliberate sign-out is not an expiry: the login screen must not explain it as one.
@@ -180,6 +185,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     // Set this account's token as active
     await http.setToken(account.token);
+    resetCaptureStageCache();
 
     try {
       const me = await http.getMe();

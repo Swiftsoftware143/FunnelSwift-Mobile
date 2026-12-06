@@ -17,6 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../lib/AuthContext';
 import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
+import { withDefaultStage } from '../../lib/captureStage';
 import { captureDisposition, isPlanRefusal } from '../../lib/captureQueue';
 import BusinessCardScanner, { ScannedCardData } from '../components/BusinessCardScanner';
 import QRCodeScanner, { QRScannedData } from '../components/QRCodeScanner';
@@ -221,6 +222,9 @@ export default function CaptureScreen({ navigation }: any) {
     if (title) payload.custom_fields = { title };
     const tagNames = (tags || []).map((t: any) => t?.name).filter(Boolean);
     if (tagNames.length > 0) payload.tags = tagNames;
+    // The workspace's OWN first stage (never the server's literal 'New' fallback), stamped BEFORE
+    // the attempt so a capture held offline syncs into the same column later.
+    await withDefaultStage(payload);
 
     try {
       await http.createLead(payload);
@@ -314,6 +318,9 @@ export default function CaptureScreen({ navigation }: any) {
     if (Object.keys(customFields).length > 0) {
       payload.custom_fields = customFields;
     }
+    // The workspace's OWN first stage (never the server's literal 'New' fallback), stamped BEFORE
+    // the attempt so a capture held offline syncs into the same column later.
+    await withDefaultStage(payload);
 
     try {
       await http.createLead(payload);
