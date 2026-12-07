@@ -478,9 +478,11 @@ export default function CaptureScreen({ navigation }: any) {
         </View>
 
         <View style={[styles.card, { backgroundColor: colors.surface }]}>
-          {/* Always show Email */}
+          {/* Always show Email. NOT required on its own: the server needs a name plus one way to
+              reach the person, and a rep who met someone with only a phone number can save the
+              lead. The asterisk used to say otherwise. */}
           <View style={styles.fieldContainer}>
-            <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Email *</Text>
+            <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Email</Text>
             <View style={styles.fieldRow}>
               <TextInput
                 style={[styles.input, {
@@ -493,7 +495,11 @@ export default function CaptureScreen({ navigation }: any) {
                 value={fieldValues.email || ''}
                 onChangeText={v => setValue('email', v)}
                 autoCapitalize="none"
+                autoCorrect={false}
                 keyboardType="email-address"
+                autoComplete="email"
+                textContentType="emailAddress"
+                maxLength={254}
               />
             </View>
           </View>
@@ -507,6 +513,8 @@ export default function CaptureScreen({ navigation }: any) {
               <View key={key} style={styles.fieldContainer}>
                 <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>{fieldLabel}</Text>
                 <View style={styles.fieldRow}>
+                  {/* contract §3 input affordances: number pad for the phone box, the contact
+                      card for the name boxes. Hints only — the check in handleSubmit is the rule. */}
                   <TextInput
                     style={[styles.input, styles.fieldWithRemove, {
                       backgroundColor: colors.surfaceLight,
@@ -518,7 +526,12 @@ export default function CaptureScreen({ navigation }: any) {
                     value={fieldValues[key] || ''}
                     onChangeText={v => setValue(key, v)}
                     keyboardType={def.keyboard as any}
-                    autoCapitalize="none"
+                    autoCapitalize={key === 'phone' ? 'none' : 'words'}
+                    autoComplete={
+                      key === 'phone' ? 'tel' : key === 'first_name' || key === 'last_name' ? 'name' : 'off'
+                    }
+                    textContentType={key === 'phone' ? 'telephoneNumber' : undefined}
+                    maxLength={key === 'phone' ? 32 : key === 'company' ? 200 : undefined}
                   />
                   <TouchableOpacity onPress={() => removeField(key)} style={styles.removeBtn}>
                     <Ionicons name="close-circle" size={20} color={colors.error} />
