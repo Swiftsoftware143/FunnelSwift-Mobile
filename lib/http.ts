@@ -287,6 +287,25 @@ export function assignLead(id: string, userId: string | null) {
   });
 }
 
+/**
+ * Move a lead through the pipeline — `POST /api/v1/leads/:id/stage` (body `{ stage }`).
+ *
+ * A SEPARATE route from `PUT /leads/:id`, and the phone must use it. The field update writes the
+ * `stage` column and nothing else; the stage route is the one that records the move in
+ * `activity_log` (action `stage_change`, the feed the customer dashboard shows) and enqueues the
+ * `lead.updated` push to a workspace's connected CoreSwift CRM. Measured against the live API
+ * 2026-12-07: `PUT /leads/:id {"stage":"Contacted"}` moved the column and wrote NO activity row,
+ * while the stage door wrote exactly one — so a stage moved from the phone was invisible in the
+ * workspace's history and never reached CRM. The same route also refuses a stage the column cannot
+ * hold with the field named, instead of a raw database error.
+ */
+export function updateLeadStage(id: string, stage: string) {
+  return request<{ message: string; stage?: string }>(`/leads/${id}/stage`, {
+    method: 'POST',
+    body: JSON.stringify({ stage }),
+  });
+}
+
 // OCR — parse business card image (base64)
 export function ocrParseCard(imageBase64: string) {
   return request<any>('/ocr/parse-card', {

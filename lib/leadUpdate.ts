@@ -94,11 +94,11 @@ export function buildLeadUpdate(
     payload.custom_fields = existingCustom;
   }
 
-  // The stage is a first-class edit, not a display-only chip.
-  const nextStage = editForm.stage;
-  if (nextStage && nextStage !== currentStageOf(lead)) {
-    payload.stage = nextStage;
-  }
+  // The stage does NOT travel here. `PUT /leads/:id` writes the column with no side effects, so a
+  // move sent this way never reached the workspace's activity feed and never synced to a connected
+  // CoreSwift CRM (measured live 2026-12-07). `buildStageMove` returns the destination and the screen
+  // sends it to the stage door, which does both. `stage` stays a field of the FORM and a display
+  // value; it is not part of this body.
 
   const currentTags: string[] = Array.isArray(lead.tags) ? [...lead.tags] : [];
   const nextTags: string[] = [...selectedTags];
@@ -108,4 +108,17 @@ export function buildLeadUpdate(
   }
 
   return payload;
+}
+
+/**
+ * The stage the rep picked, when it differs from the one the lead is on — otherwise null.
+ *
+ * Sent to `POST /leads/:id/stage` (see `http.updateLeadStage`), never inside the field update:
+ * that route is what writes the `stage_change` activity row and enqueues the CRM push, and a stage
+ * moved silently through the field update is a move the workspace never learns about.
+ */
+export function buildStageMove(lead: LeadLike, editForm: Record<string, string>): string | null {
+  const next = (editForm && editForm.stage) || '';
+  if (!next) return null;
+  return next === currentStageOf(lead) ? null : next;
 }

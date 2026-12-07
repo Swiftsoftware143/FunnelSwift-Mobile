@@ -13,7 +13,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
-import { buildLeadUpdate, currentStageOf, customValue, CUSTOM_FIELD_KEYS } from '../../lib/leadUpdate';
+import { buildLeadUpdate, buildStageMove, currentStageOf, customValue, CUSTOM_FIELD_KEYS } from '../../lib/leadUpdate';
 import { leadStagesFrom } from '../../lib/leadStages';
 import { assignBody, ownerChanged, ownerIdOf, ownerLabelOf, teamMembersFrom, type TeamMember } from '../../lib/leadOwner';
 import TagSelector from '../components/TagSelector';
@@ -216,12 +216,16 @@ export default function LeadDetailScreen({ route, navigation }: any) {
     // The catalogue goes WITH the names: only tag ids fire the server's tag writer (rules,
     // provisioning, attribution), so the edit needs the id lookup the list screen already loaded.
     const payload = buildLeadUpdate(lead, editForm, selectedTags, availableTags);
+    // The stage has its OWN door: the field update above writes the column silently, while
+    // `POST /leads/:id/stage` records the move in the workspace's activity feed and enqueues the
+    // CRM push (measured live 2026-12-07). Sending it in the PUT made a phone move invisible.
+    const stageMove = buildStageMove(lead, editForm);
     // The owner has its own route (POST /leads/:id/assign), so it is decided separately: a rep
     // who only reassigns the lead must still get a save, and a field edit must not need one.
     const reassign = ownerChanged(lead, ownerSel);
 
     // Nothing changed is not "saved": saying so would claim a write that never happened.
-    if (Object.keys(payload).length === 0 && !reassign) {
+    if (Object.keys(payload).length === 0 && !reassign && !stageMove) {
       setEditing(false);
       setSaving(false);
       return;
@@ -231,12 +235,18 @@ export default function LeadDetailScreen({ route, navigation }: any) {
       if (Object.keys(payload).length > 0) {
         await http.updateLead(lead.id, payload);
       }
+      if (stageMove) {
+        await http.updateLeadStage(lead.id, stageMove);
+      }
       if (reassign) {
         await http.assignLead(lead.id, assignBody(ownerSel).assigned_to);
       }
       await fetchFreshLead();
       setEditing(false);
-      Alert.alert('Saved', 'Lead updated successfully.');
+      Alert.alert(
+        'Saved',
+        stageMove ? `Lead updated and moved to ${stageMove}.` : 'Lead updated successfully.',
+      );
     } catch (err: any) {
       Alert.alert('Error', err.message || 'Failed to update lead.');
     } finally {
