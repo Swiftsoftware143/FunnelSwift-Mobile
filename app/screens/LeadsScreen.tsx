@@ -18,6 +18,14 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
 import { DEFAULT_LEAD_STAGES, leadStagesFrom, stageLabel } from '../../lib/leadStages';
+import {
+  filterChanged,
+  filterOf,
+  leadsParams,
+  LEADS_PAGE_SIZE,
+  type LeadsFilter,
+} from '../../lib/leadsQuery';
+
 
 function getStageColor(stage: string) {
   switch (stage) {
@@ -38,7 +46,7 @@ export default function LeadsScreen({ navigation }: any) {
   // 51, and searching for a customer outside the newest 50 said "no leads match" about a person
   // who was in the CRM the whole time. Both jobs now belong to GET /leads, which answers
   // { data, total, page, per_page } and filters `search` and `stage` server-side.
-  const PAGE_SIZE = 25;
+  const PAGE_SIZE = LEADS_PAGE_SIZE;
   const [leads, setLeads] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -83,12 +91,9 @@ export default function LeadsScreen({ navigation }: any) {
       const mySeq = ++requestSeq.current;
       if (!replace) setLoadingMore(true);
       try {
-        const response = await http.getLeads({
-          page: nextPage,
-          per_page: PAGE_SIZE,
-          search: debouncedSearch || undefined,
-          stage: activeFilter === 'all' ? undefined : activeFilter,
-        });
+        const response = await http.getLeads(
+          leadsParams(nextPage, PAGE_SIZE, filterOf(debouncedSearch, activeFilter)),
+        );
         if (mySeq !== requestSeq.current) return;
         const list = response?.data || response || [];
         const rows = Array.isArray(list) ? list : [];
@@ -107,6 +112,18 @@ export default function LeadsScreen({ navigation }: any) {
     },
     [debouncedSearch, activeFilter],
   );
+
+  // A chip tap or a finished search term is a NEW question, so page 1 must be asked again with it.
+  // This effect was missing in 1.0.50: the filter state changed, the chip highlighted, and the
+  // list kept the rows of the previous question until the tab was left and re-entered — a typed
+  // search looked like it did nothing. The rule itself is pure (lib/leadsQuery.ts).
+  const appliedFilter = useRef<LeadsFilter>(filterOf('', 'all'));
+  useEffect(() => {
+    const next = filterOf(debouncedSearch, activeFilter);
+    if (!filterChanged(appliedFilter.current, next)) return;
+    appliedFilter.current = next;
+    loadPage(1, true);
+  }, [debouncedSearch, activeFilter, loadPage]);
 
   // The list is a LIVE view of the CRM, not a snapshot taken when the tab was first opened. Its
   // rows are changed from three places the rep reaches without leaving the app: the detail screen
@@ -384,10 +401,18 @@ export default function LeadsScreen({ navigation }: any) {
           <View style={styles.emptyState}>
             <Ionicons name="people-outline" size={64} color={colors.textMuted} />
             <Text style={[styles.emptyTitle, { color: colors.text }]}>
-              {searchQuery ? 'No leads match your search' : 'No Leads Yet'}
+              {searchQuery
+                ? 'No leads match your search'
+                : activeFilter !== 'all'
+                ? 'No leads in this stage'
+                : 'No Leads Yet'}
             </Text>
             <Text style={[styles.emptySubtitle, { color: colors.textMuted }]}>
-              {searchQuery ? 'Try a different search term' : 'Start capturing leads from the Capture tab'}
+              {searchQuery
+                ? 'Try a different search term'
+                : activeFilter !== 'all'
+                ? 'Try another stage, or All'
+                : 'Start capturing leads from the Capture tab'}
             </Text>
           </View>
         }
