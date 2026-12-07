@@ -16,6 +16,8 @@ web-build/
 android/
 public/app-release.apk
 public/app-release.apk
+__pycache__/
+*.pyc
 
 # >>> fleet envclass ignore (kanban t_8922e052) - do not duplicate <<<
 # Secrets never enter the tree. Real values live in /etc/swift/env/ (never in this tree). The patterns below cover the
