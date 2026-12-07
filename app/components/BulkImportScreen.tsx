@@ -18,6 +18,7 @@ import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
 import { withDefaultStage } from '../../lib/captureStage';
 import { tagWriteFor } from '../../lib/tagIds';
+import * as leadContract from '../../lib/leadContract';
 
 interface ImportLead {
   name: string;
@@ -265,12 +266,32 @@ export default function BulkImportScreen({ onClose, onComplete }: Props) {
         return updated;
       });
 
+      // The fleet lead-capture contract (2026-12-07): an import is still a capture surface, so a
+      // row whose email or phone is not a shape the contract accepts is refused against THAT row,
+      // with the contract's own sentence. It used to send whatever the file held, which is how a
+      // spreadsheet column of "813-CALL-ME" became phone numbers in the CRM.
+      const check = leadContract.validateLeadContact({
+        first_name: lead.name,
+        email: lead.email,
+        phone: lead.phone,
+        business_name: lead.company,
+      });
+      if (!check.ok) {
+        setLeads(prev => {
+          const updated = [...prev];
+          updated[i] = { ...updated[i], status: 'error', error: check.sentence };
+          return updated;
+        });
+        continue;
+      }
+      const contact = check.fields;
+
       try {
         const payload: Record<string, any> = {};
-        if (lead.name) payload.name = lead.name;
-        if (lead.email) payload.email = lead.email;
-        if (lead.phone) payload.phone = lead.phone;
-        if (lead.company) payload.company = lead.company;
+        if (lead.name) payload.name = contact.first_name || lead.name;
+        if (contact.email) payload.email = contact.email;
+        if (contact.phone) payload.phone = contact.phone;
+        if (contact.business_name) payload.company = contact.business_name;
         Object.assign(payload, tagWriteFor(lead.tags, tagCatalogue));
         payload.source = 'Bulk Import';
         // The workspace's OWN first stage: the server's fallback is the literal 'New', which is a

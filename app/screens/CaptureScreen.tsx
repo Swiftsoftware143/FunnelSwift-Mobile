@@ -20,6 +20,7 @@ import * as http from '../../lib/http';
 import { withDefaultStage } from '../../lib/captureStage';
 import { tagWriteFor } from '../../lib/tagIds';
 import { captureDisposition, isPlanRefusal } from '../../lib/captureQueue';
+import * as leadContract from '../../lib/leadContract';
 import BusinessCardScanner, { ScannedCardData } from '../components/BusinessCardScanner';
 import QRCodeScanner, { QRScannedData } from '../components/QRCodeScanner';
 import BulkImportScreen from '../components/BulkImportScreen';
@@ -138,8 +139,8 @@ export default function CaptureScreen({ navigation }: any) {
     const scanned: Record<string, string> = {};
     if (data.first_name) scanned.first_name = data.first_name;
     if (data.last_name) scanned.last_name = data.last_name;
-    if (data.email) scanned.email = data.email;
-    if (data.phone) scanned.phone = data.phone;
+    if (data.email) scanned.email = leadContract.normaliseEmail(data.email);
+    if (data.phone) scanned.phone = leadContract.normalisePhone(data.phone);
     if (data.business_name) scanned.company = data.business_name;
     if (data.website) scanned.website = data.website;
     if (data.title) scanned.title = data.title;
@@ -159,8 +160,8 @@ export default function CaptureScreen({ navigation }: any) {
 
     const scanned: Record<string, string> = {};
     if (data.name) scanned.first_name = data.name;
-    if (data.email) scanned.email = data.email;
-    if (data.phone) scanned.phone = data.phone;
+    if (data.email) scanned.email = leadContract.normaliseEmail(data.email);
+    if (data.phone) scanned.phone = leadContract.normalisePhone(data.phone);
     if (data.company) scanned.company = data.company;
     if (data.url) scanned.website = data.url;
     if (data.title) scanned.title = data.title;
@@ -187,11 +188,21 @@ export default function CaptureScreen({ navigation }: any) {
   // (HomeScreen syncs it later); report a refusal the server judged. Returns true only when the
   // contact was actually stored or queued, so the scanner's counter cannot lie.
   async function handleNFCCapture(contact: any, tags: any[]): Promise<boolean> {
-    const firstName = (contact?.firstName || '').trim();
-    const lastName = (contact?.lastName || '').trim();
-    const email = (contact?.email || '').trim();
-    const phone = (contact?.phone || '').trim();
-    const company = (contact?.company || '').trim();
+    // A badge carries whatever its issuer wrote, not what a rep typed: keep every detail the
+    // contract accepts and drop a field it would refuse (a badge whose "phone" is a job title is
+    // not a reason to lose the badge). Contract v1, 2026-12-07.
+    const clean = leadContract.sanitiseCapturedContact({
+      first_name: contact?.firstName,
+      last_name: contact?.lastName,
+      email: contact?.email,
+      phone: contact?.phone,
+      business_name: contact?.company,
+    });
+    const firstName = clean.first_name || '';
+    const lastName = clean.last_name || '';
+    const email = clean.email || '';
+    const phone = clean.phone || '';
+    const company = clean.business_name || '';
     const title = (contact?.title || '').trim();
 
     // LEAD NEEDS A NAME (server rule): a tag that carried only a phone/email is not droppable — put
@@ -287,17 +298,36 @@ export default function CaptureScreen({ navigation }: any) {
       return;
     }
 
+    // The fleet lead-capture contract (David, 2026-12-07): a letter in the phone box and a
+    // half-typed email are refused HERE, with the contract's own sentence, before the capture is
+    // sent or held on the phone. It used to send whatever was typed: FunnelSwift's server checks
+    // the email but has no phone rule at all, so "813-CALL-ME" was stored as a phone number. The
+    // check is a hint only — the server stays authoritative (contract §3).
+    const check = leadContract.validateLeadContact({
+      first_name: firstName,
+      last_name: lastName,
+      email: emailVal,
+      phone: phoneVal,
+      business_name: fieldValues.company,
+    });
+    if (!check.ok) {
+      Alert.alert('Check that detail', check.sentence);
+      return;
+    }
+    // Normalised values are what travel and what is stored: email lower-cased, phone as +digits.
+    const contact = check.fields;
+
     setSubmitting(true);
 
     // Build API payload — only send what was filled
     const payload: Record<string, any> = {};
 
     // Map to backend field names — send first/last separately
-    if (firstName) payload.first_name = firstName;
-    if (lastName) payload.last_name = lastName;
-    if (emailVal) payload.email = emailVal;
-    if (phoneVal) payload.phone = phoneVal;
-    if (fieldValues.company) payload.company = fieldValues.company;
+    if (contact.first_name) payload.first_name = contact.first_name;
+    if (contact.last_name) payload.last_name = contact.last_name;
+    if (contact.email) payload.email = contact.email;
+    if (contact.phone) payload.phone = contact.phone;
+    if (contact.business_name) payload.company = contact.business_name;
     if (fieldValues.notes) payload.notes = fieldValues.notes;
 
     // Source

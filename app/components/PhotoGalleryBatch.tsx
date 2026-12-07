@@ -15,6 +15,7 @@ import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
 import { withDefaultStage } from '../../lib/captureStage';
 import { tagWriteFor } from '../../lib/tagIds';
+import * as leadContract from '../../lib/leadContract';
 import * as ExpoFileSystem from 'expo-file-system';
 
 interface BatchItem {
@@ -88,15 +89,23 @@ export default function PhotoGalleryBatch({ onClose }: Props) {
 
         // Create lead from parsed data
         // Backend returns: { name, email, phone, company, title, raw_text }
+        // OCR is a machine reading a photograph, so keep every detail the contract accepts and
+        // drop a field it would refuse (a mis-read "phone" is often a card number or a postcode).
+        // Contract v1, 2026-12-07.
+        const nameParts = (ocrResult.name || '').split(' ');
+        const clean = leadContract.sanitiseCapturedContact({
+          first_name: (nameParts[0] || '').slice(0, 100),
+          last_name: (nameParts.slice(1).join(' ') || '').slice(0, 100),
+          email: (ocrResult.email || '').slice(0, 255),
+          phone: (ocrResult.phone || '').slice(0, 50),
+          business_name: (ocrResult.company || '').slice(0, 200),
+        });
         const leadData: Record<string, any> = {};
-        if (ocrResult.name) {
-          const nameParts = ocrResult.name.split(' ');
-          leadData.first_name = (nameParts[0] || '').slice(0, 255);
-          leadData.last_name = (nameParts.slice(1).join(' ') || '').slice(0, 255);
-        }
-        if (ocrResult.email) leadData.email = ocrResult.email.slice(0, 255);
-        if (ocrResult.phone) leadData.phone = ocrResult.phone.slice(0, 50);
-        if (ocrResult.company) leadData.company = ocrResult.company.slice(0, 255);
+        if (clean.first_name) leadData.first_name = clean.first_name;
+        if (clean.last_name) leadData.last_name = clean.last_name;
+        if (clean.email) leadData.email = clean.email;
+        if (clean.phone) leadData.phone = clean.phone;
+        if (clean.business_name) leadData.company = clean.business_name;
         if (ocrResult.title) leadData.title = ocrResult.title.slice(0, 255);
         leadData.source = 'Photo Gallery Batch';
         Object.assign(leadData, tagWriteFor(['Imported'], tagCatalogue));
@@ -110,8 +119,9 @@ export default function PhotoGalleryBatch({ onClose }: Props) {
         // The workspace's OWN first stage, never the server's literal 'New' fallback.
         await withDefaultStage(leadData);
 
-        // Only create if we got at least a name or email
-        if (leadData.first_name || leadData.email) {
+        // Only create if we got at least a name, an email or a phone — a business card that
+        // carried only a phone number is still a lead.
+        if (leadData.first_name || leadData.email || leadData.phone) {
           try {
             await http.createLead(leadData);
           } catch (err: any) {
