@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -15,6 +15,7 @@ import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
 import { buildLeadUpdate, currentStageOf, customValue, CUSTOM_FIELD_KEYS } from '../../lib/leadUpdate';
 import { leadStagesFrom } from '../../lib/leadStages';
+import { assignBody, ownerChanged, ownerIdOf, ownerLabelOf, teamMembersFrom, type TeamMember } from '../../lib/leadOwner';
 import TagSelector from '../components/TagSelector';
 
 function getStageColor(stage: string) {
@@ -80,6 +81,11 @@ export default function LeadDetailScreen({ route, navigation }: any) {
   const [availableTags, setAvailableTags] = useState<any[]>([]);
   const [editForm, setEditForm] = useState<Record<string, string>>({});
   const [activeFields, setActiveFields] = useState<string[]>([]);
+  // Who can own this lead, and the rep's current pick. The pick starts as the lead's own
+  // assigned_to and only travels to the server when it actually changed.
+  const [members, setMembers] = useState<TeamMember[]>([]);
+  const [ownerSel, setOwnerSel] = useState<string | null>(null);
+  const ownerSeeded = useRef(false);
   // The workspace's own pipeline vocabulary (tenant_settings.lead_stages). The picker used to be
   // the seven defaults hardcoded in this file, so a workspace that renamed a stage could not move a
   // lead into it from the phone, and could move one into a stage the workspace does not have.
@@ -137,6 +143,18 @@ export default function LeadDetailScreen({ route, navigation }: any) {
       }
     } catch {}
 
+    // The workspace's people, read with the tags so the owner picker is ready when Edit opens.
+    // A failed read leaves `members` empty, which HIDES the picker: offering "Unassigned" alone
+    // would let one tap wipe a real assignment.
+    try {
+      const team = await http.getTeamMembers();
+      setMembers(teamMembersFrom(team));
+      if (!ownerSeeded.current) {
+        setOwnerSel(ownerIdOf(lead));
+        ownerSeeded.current = true;
+      }
+    } catch {}
+
     // Parse existing tags
     const existingTags = lead.tags
       ? (Array.isArray(lead.tags) ? lead.tags : [])
@@ -162,6 +180,9 @@ export default function LeadDetailScreen({ route, navigation }: any) {
       const fresh = await http.getLead(lead.id);
       if (fresh) {
         setLead(fresh);
+        // The owner the SERVER now holds — so reopening Edit shows the saved truth, not the pick.
+        setOwnerSel(ownerIdOf(fresh));
+        ownerSeeded.current = true;
         const existingTags = fresh.tags
           ? (Array.isArray(fresh.tags) ? fresh.tags : [])
           : [];
@@ -195,16 +216,24 @@ export default function LeadDetailScreen({ route, navigation }: any) {
     // The catalogue goes WITH the names: only tag ids fire the server's tag writer (rules,
     // provisioning, attribution), so the edit needs the id lookup the list screen already loaded.
     const payload = buildLeadUpdate(lead, editForm, selectedTags, availableTags);
+    // The owner has its own route (POST /leads/:id/assign), so it is decided separately: a rep
+    // who only reassigns the lead must still get a save, and a field edit must not need one.
+    const reassign = ownerChanged(lead, ownerSel);
 
     // Nothing changed is not "saved": saying so would claim a write that never happened.
-    if (Object.keys(payload).length === 0) {
+    if (Object.keys(payload).length === 0 && !reassign) {
       setEditing(false);
       setSaving(false);
       return;
     }
 
     try {
-      await http.updateLead(lead.id, payload);
+      if (Object.keys(payload).length > 0) {
+        await http.updateLead(lead.id, payload);
+      }
+      if (reassign) {
+        await http.assignLead(lead.id, assignBody(ownerSel).assigned_to);
+      }
       await fetchFreshLead();
       setEditing(false);
       Alert.alert('Saved', 'Lead updated successfully.');
@@ -265,6 +294,46 @@ export default function LeadDetailScreen({ route, navigation }: any) {
 
         {lead.score != null && (
           <Text style={[styles.score, { color: colors.primary }]}>Score: {lead.score}</Text>
+        )}
+      </View>
+
+      {/* Owner — whose lead this is. The server route (POST /leads/:id/assign) and the team list
+          both existed while the phone showed and set neither (measured 2026-12-07), so a rep could
+          not see whose lead they were working and a manager could not hand one on from the phone. */}
+      <View style={styles.section}>
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>Assigned to</Text>
+        {editing && members.length > 0 ? (
+          <View style={styles.stageSelector}>
+            {[{ id: '', label: 'Unassigned' }, ...members.map(m => ({
+              id: String(m.id),
+              label: (m.name || m.email || 'Teammate').trim() || 'Teammate',
+            }))].map(opt => (
+              <TouchableOpacity
+                key={opt.id || 'none'}
+                style={[styles.stageOption, {
+                  backgroundColor: (ownerSel || '') === opt.id ? colors.primary : colors.surfaceLight,
+                }]}
+                onPress={() => setOwnerSel(opt.id === '' ? null : opt.id)}
+              >
+                <Text style={[styles.stageOptionText, {
+                  color: (ownerSel || '') === opt.id ? '#fff' : colors.text,
+                }]}>{opt.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        ) : (
+          <View style={[styles.card, { backgroundColor: colors.surface }]}>
+            <View style={styles.infoRow}>
+              <Ionicons
+                name="person-circle-outline"
+                size={18}
+                color={ownerIdOf(lead) ? colors.primary : colors.textMuted}
+              />
+              <Text style={[styles.infoText, { color: ownerIdOf(lead) ? colors.text : colors.textMuted }]}>
+                {ownerLabelOf(lead, members)}
+              </Text>
+            </View>
+          </View>
         )}
       </View>
 

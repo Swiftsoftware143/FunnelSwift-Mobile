@@ -267,6 +267,26 @@ export function deleteLead(id: string) {
   });
 }
 
+/**
+ * The people who can own a lead: GET /api/v1/team/members -> { members, seats, you }.
+ * Active logins only, so the picker can never hand a lead to somebody who cannot sign in.
+ */
+export function getTeamMembers() {
+  return request<{ members: any[]; seats?: any; you?: any }>('/team/members');
+}
+
+/**
+ * Hand a lead to a teammate (or back to nobody) — POST /api/v1/leads/:id/assign.
+ * A separate route from the field update: the server checks the person belongs to THIS
+ * workspace before it writes, and answers 400 otherwise.
+ */
+export function assignLead(id: string, userId: string | null) {
+  return request<{ message: string; assigned_to: string | null }>(`/leads/${id}/assign`, {
+    method: 'POST',
+    body: JSON.stringify({ assigned_to: userId }),
+  });
+}
+
 // OCR — parse business card image (base64)
 export function ocrParseCard(imageBase64: string) {
   return request<any>('/ocr/parse-card', {
