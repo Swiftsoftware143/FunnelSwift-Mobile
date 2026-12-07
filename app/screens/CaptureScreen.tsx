@@ -18,6 +18,7 @@ import { useAuth } from '../../lib/AuthContext';
 import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
 import { withDefaultStage } from '../../lib/captureStage';
+import { tagWriteFor } from '../../lib/tagIds';
 import { captureDisposition, isPlanRefusal } from '../../lib/captureQueue';
 import BusinessCardScanner, { ScannedCardData } from '../components/BusinessCardScanner';
 import QRCodeScanner, { QRScannedData } from '../components/QRCodeScanner';
@@ -221,7 +222,12 @@ export default function CaptureScreen({ navigation }: any) {
     if (company) payload.company = company;
     if (title) payload.custom_fields = { title };
     const tagNames = (tags || []).map((t: any) => t?.name).filter(Boolean);
-    if (tagNames.length > 0) payload.tags = tagNames;
+    // Tag IDs, not names (measured 2026-12-07): the server's tag writer — the one that fires tag
+    // RULES, provisioning and attribution — runs only for `tag_ids`. A capture that carried names
+    // stored them and did nothing else. Freehand names the workspace catalogue does not know still
+    // travel in `tags` (stored, not rule-bearing).
+    const tagWrite = tagWriteFor(tagNames, (tags && tags.length ? tags : availableTags) as any[]);
+    Object.assign(payload, tagWrite);
     // The workspace's OWN first stage (never the server's literal 'New' fallback), stamped BEFORE
     // the attempt so a capture held offline syncs into the same column later.
     await withDefaultStage(payload);
@@ -297,10 +303,9 @@ export default function CaptureScreen({ navigation }: any) {
     // Source
     payload.source = fieldValues.lead_source || leadSource;
 
-    // Tags as string array
-    if (selectedTags.length > 0) {
-      payload.tags = selectedTags;
-    }
+    // Tags: IDs for everything the workspace catalogue knows (the only shape that fires the
+    // server's tag rules/provisioning), freehand names as a stored fallback. See lib/tagIds.ts.
+    Object.assign(payload, tagWriteFor(selectedTags, availableTags));
 
     // Custom fields for anything that doesn't map directly
     const customFields: Record<string, any> = {};

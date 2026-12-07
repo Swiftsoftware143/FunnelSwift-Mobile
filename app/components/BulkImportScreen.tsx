@@ -17,6 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
 import { withDefaultStage } from '../../lib/captureStage';
+import { tagWriteFor } from '../../lib/tagIds';
 
 interface ImportLead {
   name: string;
@@ -234,6 +235,17 @@ export default function BulkImportScreen({ onClose, onComplete }: Props) {
     setImporting(true);
     setImported(0);
 
+    // The workspace's tag catalogue, fetched once for the whole run: the server's tag writer — the
+    // one that fires tag RULES, provisioning and attribution — runs only for `tag_ids`, so an
+    // import that sent the bare name 'Imported' stored a string and did nothing else. A workspace
+    // that has no 'Imported' tag keeps the name as a stored fallback (tagWriteFor decides).
+    let tagCatalogue: any[] = [];
+    try {
+      tagCatalogue = await http.getTags();
+    } catch {
+      // no catalogue: names still travel, the import is not blocked by a lookup failure
+    }
+
     for (let i = 0; i < leads.length; i++) {
       const lead = leads[i];
 
@@ -259,7 +271,7 @@ export default function BulkImportScreen({ onClose, onComplete }: Props) {
         if (lead.email) payload.email = lead.email;
         if (lead.phone) payload.phone = lead.phone;
         if (lead.company) payload.company = lead.company;
-        payload.tags = lead.tags;
+        Object.assign(payload, tagWriteFor(lead.tags, tagCatalogue));
         payload.source = 'Bulk Import';
         // The workspace's OWN first stage: the server's fallback is the literal 'New', which is a
         // column a customised pipeline may not have (measured live 2026-12-06). Cached per run.

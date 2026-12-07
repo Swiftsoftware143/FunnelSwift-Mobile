@@ -14,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
 import { withDefaultStage } from '../../lib/captureStage';
+import { tagWriteFor } from '../../lib/tagIds';
 import * as ExpoFileSystem from 'expo-file-system';
 
 interface BatchItem {
@@ -59,6 +60,15 @@ export default function PhotoGalleryBatch({ onClose }: Props) {
   async function processAll() {
     setProcessing(true);
 
+    // Tag catalogue once for the batch: only tag ids fire the server's tag writer (rules,
+    // provisioning, attribution); the bare name 'Imported' is stored and does nothing.
+    let tagCatalogue: any[] = [];
+    try {
+      tagCatalogue = await http.getTags();
+    } catch {
+      // no catalogue: the name still travels as a stored fallback
+    }
+
     for (let i = 0; i < images.length; i++) {
       const item = images[i];
       if (item.status === 'done' || item.status === 'processing') continue;
@@ -89,7 +99,7 @@ export default function PhotoGalleryBatch({ onClose }: Props) {
         if (ocrResult.company) leadData.company = ocrResult.company.slice(0, 255);
         if (ocrResult.title) leadData.title = ocrResult.title.slice(0, 255);
         leadData.source = 'Photo Gallery Batch';
-        leadData.tags = ['Imported'];
+        Object.assign(leadData, tagWriteFor(['Imported'], tagCatalogue));
         // A scanned TITLE is not a column on `leads` (CreateLeadRequest has no `title`), so sending
         // it top-level let serde drop it silently and the card's title was lost on save. It rides
         // in custom_fields, which the API stores verbatim — the same place the capture form writes.

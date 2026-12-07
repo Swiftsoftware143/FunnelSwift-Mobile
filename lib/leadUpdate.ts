@@ -10,6 +10,8 @@
  * Kept as a pure function (no React, no network) so the payload can be executed and checked outside
  * the app as well as by the screen.
  */
+
+import { tagWriteFor } from './tagIds';
 export type LeadLike = Record<string, any>;
 
 /**
@@ -49,6 +51,10 @@ export function buildLeadUpdate(
   lead: LeadLike,
   editForm: Record<string, string>,
   selectedTags: string[],
+  // The workspace's tag catalogue (GET /api/v1/tags rows: {id,name}). Supplied so the payload can
+  // carry `tag_ids`, which is the ONLY shape the server's tag writer acts on — a `tags` name list
+  // is stored and then no rule, provisioning or attribution runs (measured 2026-12-07).
+  tagCatalogue?: Array<{ id?: string; name?: string }> | null,
 ): Record<string, any> {
   const payload: Record<string, any> = {};
   // A null/undefined form value is NOT an edit: the live lead carries nulls for empty columns, and
@@ -97,7 +103,8 @@ export function buildLeadUpdate(
   const currentTags: string[] = Array.isArray(lead.tags) ? [...lead.tags] : [];
   const nextTags: string[] = [...selectedTags];
   if (JSON.stringify(currentTags.sort()) !== JSON.stringify(nextTags.sort())) {
-    payload.tags = nextTags;
+    // IDs where the catalogue knows the name (the server acts on those), names only for freehand.
+    Object.assign(payload, tagWriteFor(nextTags, tagCatalogue));
   }
 
   return payload;

@@ -192,7 +192,9 @@ export default function LeadDetailScreen({ route, navigation }: any) {
 
   async function handleSave() {
     setSaving(true);
-    const payload = buildLeadUpdate(lead, editForm, selectedTags);
+    // The catalogue goes WITH the names: only tag ids fire the server's tag writer (rules,
+    // provisioning, attribution), so the edit needs the id lookup the list screen already loaded.
+    const payload = buildLeadUpdate(lead, editForm, selectedTags, availableTags);
 
     // Nothing changed is not "saved": saying so would claim a write that never happened.
     if (Object.keys(payload).length === 0) {
