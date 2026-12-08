@@ -14,6 +14,7 @@ the bytes actually being served. A protocol-relative link (`//host/...`) is reje
 switches to http on an http page.
 """
 import hashlib
+import json
 import re
 import struct
 import subprocess
@@ -22,6 +23,7 @@ import urllib.request
 import zipfile
 
 LOCAL = "/opt/swift/apps/FunnelSwift-Mobile/android/app/build/outputs/apk/release/app-release.apk"
+REPO_ROOT = "/opt/swift/apps/FunnelSwift-Mobile"
 LIVE = "/opt/swift/nginx/www/funnelswift/funnelswift.apk"
 # 1.0.53 changes PERMISSIONS, not the JS bundle — no customer-facing sentence can discriminate it.
 # So the arms below read the served MANIFEST: the two permissions the app never used are gone from
@@ -30,7 +32,13 @@ LIVE = "/opt/swift/nginx/www/funnelswift/funnelswift.apk"
 PERMS_REMOVED = ["android.permission.RECORD_AUDIO", "android.permission.SYSTEM_ALERT_WINDOW"]
 PERMS_KEPT = ["android.permission.CAMERA", "android.permission.NFC",
               "android.permission.ACCESS_FINE_LOCATION", "android.permission.READ_CONTACTS"]
-VERSION = "1.0.53"
+VERSION = ""
+# The expected version is READ FROM app.json, never pinned by hand: a hardcoded "1.0.53" turned
+# every later, correct publish into five red legs (measured 2026-12-08 on 1.0.54 — the served APK,
+# the local APK and the download page were all right, and only this constant was stale).
+def _app_version():
+    cfg = json.load(open(REPO_ROOT + "/app.json"))
+    return (cfg.get("expo") or cfg).get("version") or ""
 STABLE_URL = "https://funnelswift.net/funnelswift.apk"
 
 
@@ -141,10 +149,32 @@ local_md5 = md5(LOCAL)
 live_md5 = md5(LIVE)
 check("served file == local artifact", local_md5 == live_md5, f"local={local_md5} served={live_md5}")
 
-req = urllib.request.Request("https://funnelswift.net/funnelswift.apk",
-                            headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/131.0.0.0"})
-edge = hashlib.md5(urllib.request.urlopen(req, timeout=180).read()).hexdigest()
-check("edge download == local artifact", edge == local_md5, f"edge={edge} local={local_md5}")
+UA_HDR = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/131.0.0.0"}
+# The EDGE leg must fetch the URL a visitor actually presses: the download page links the stable
+# alias WITH a build stamp (`…/funnelswift.apk?b=<md5-8>`), which is what bypasses Cloudflare's
+# cached copy of the previous build. Measured 2026-12-08 on 1.0.54: the plain alias still answered
+# the 1.0.53 bytes from cache while the page's stamped link served the new APK — comparing the
+# plain alias made a good publish look broken. The plain alias is reported with its cache state.
+_pub_html = urllib.request.urlopen(urllib.request.Request(
+    "https://funnelswift.net/download-app.html", headers=UA_HDR), timeout=60).read().decode("utf-8", "ignore")
+_hrefs = [h for h in re.findall(r'href="([^"]*\.apk[^"]*)"', _pub_html)
+          if h.startswith("http") and "funnelswift.apk" in h]
+_edge_url = _hrefs[0] if _hrefs else "https://funnelswift.net/funnelswift.apk"
+_req = urllib.request.Request(_edge_url, headers=UA_HDR)
+_resp = urllib.request.urlopen(_req, timeout=180)
+edge = hashlib.md5(_resp.read()).hexdigest()
+check("edge download (the page's own link) == local artifact", edge == local_md5,
+      f"url={_edge_url.split('/')[-1]} edge={edge} local={local_md5}")
+try:
+    _plain = urllib.request.Request(STABLE_URL, headers=UA_HDR)
+    with urllib.request.urlopen(_plain, timeout=180) as r:
+        _plain_md5 = hashlib.md5(r.read()).hexdigest()
+        _cf = r.headers.get("cf-cache-status", "?")
+    print(("NOTE plain alias (no stamp) currently serves the same bytes" if _plain_md5 == local_md5
+           else f"NOTE plain alias still serves {_plain_md5[:8]} (cf-cache-status={_cf}); the page's "
+                f"stamped link above is what visitors press and it is current"))
+except Exception as e:
+    print("NOTE plain-alias probe skipped:", e)
 
 def manifest_perms(path):
     """Every permission name in the APK's merged AndroidManifest.xml string pool."""
@@ -167,27 +197,37 @@ for p in PERMS_REMOVED:
 for p in PERMS_KEPT:
     check(f"served manifest still asks for {p.split('.')[-1]}", p in served_perms, "declared")
 
+VERSION = _app_version()
+check("app.json carries a version to compare", bool(VERSION), f"version={VERSION!r}")
 served_version = attr_value(zip_bytes(LIVE, "AndroidManifest.xml"), "manifest", "versionName")
 check(f"served manifest versionName == {VERSION}", served_version == VERSION, f"versionName={served_version!r}")
 local_version = attr_value(zip_bytes(LOCAL, "AndroidManifest.xml"), "manifest", "versionName")
 check(f"local manifest versionName == {VERSION}", local_version == VERSION, f"versionName={local_version!r}")
 
-# control arm: the immediately previous published build must NOT carry the new sentence
+# Control arm: some earlier published build must STILL declare the removed permissions — otherwise
+# "the served APK does not ask for them" could just mean the reader cannot see permissions at all.
+# The control is chosen by CONTENT (a mirror that still declares them), not by "the newest other
+# file": after the fix shipped, the newest mirror is a POST-fix build, and using it as the control
+# made a correct publish red (measured 2026-12-08 on 1.0.54).
 listing = subprocess.run(["ls", "-t", "/opt/swift/nginx/www/funnelswift/"],
                          capture_output=True, text=True).stdout.split()
 cands = [p for p in listing if re.fullmatch(r"funnelswift-[0-9a-f]{8}\.apk", p)]
 control = None
+checked = []
 for c in cands:
     path = "/opt/swift/nginx/www/funnelswift/" + c
-    if md5(path) != live_md5:
+    if md5(path) == live_md5:
+        continue
+    checked.append(c)
+    if all(p in manifest_perms(path) for p in PERMS_REMOVED):
         control = path
         break
 if control:
-    cperms = manifest_perms(control)
-    check("control: previous build still asked for the removed permissions",
-          all(p in cperms for p in PERMS_REMOVED), control.split("/")[-1])
+    check("control: an earlier build still asked for the removed permissions",
+          True, control.split("/")[-1])
 else:
-    print("SKIP control arm: no previous versioned mirror to compare")
+    print(f"SKIP control arm: no mirror of {len(checked)} compared still declares them "
+          f"({', '.join(checked[:3]) or 'none'})")
 
 page = urllib.request.urlopen(urllib.request.Request(
     "https://funnelswift.net/download-app.html",
