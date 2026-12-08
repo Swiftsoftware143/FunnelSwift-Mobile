@@ -19,6 +19,7 @@ import {
   Linking,
   RefreshControl,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -28,6 +29,11 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../../lib/ThemeContext';
+import {
+  createWebToLeadConfig,
+  getWebToLeadConfigs,
+  getWebToLeadEmbed,
+} from '../../lib/http';
 import {
   CORESWIFT_UPSELL_URL,
   type CoreSwiftList,
@@ -66,6 +72,15 @@ export default function IntegrationsScreen({ navigation }: any) {
   const [pushEmail, setPushEmail] = useState('');
   const [pushName, setPushName] = useState('');
 
+  // Website forms: the capture widget lives on the customer's own site, so this screen owns the
+  // one thing the phone could never show — the snippet to paste there. The API's
+  // `GET /web-to-lead/configs/:id/embed` builds it (and carries the form's own thank-you text),
+  // and the public endpoint resolves the workspace from the `public_key` inside it.
+  const [forms, setForms] = useState<any[]>([]);
+  const [formName, setFormName] = useState('');
+  const [embedFor, setEmbedFor] = useState<string | null>(null);
+  const [embedCode, setEmbedCode] = useState('');
+
   const load = useCallback(async () => {
     try {
       setError(null);
@@ -74,6 +89,14 @@ export default function IntegrationsScreen({ navigation }: any) {
         getProviderKeys(),
       ]);
       setProviders(Array.isArray(catalogue) ? catalogue : []);
+      // Website forms are read on the same pass; a failure here must not blank the integration
+      // list, so it is caught on its own and the section simply shows none.
+      try {
+        const rows = await getWebToLeadConfigs();
+        setForms(Array.isArray(rows) ? rows : []);
+      } catch {
+        setForms([]);
+      }
       const mapped: Record<string, ProviderKeyRow> = {};
       (Array.isArray(keyRows) ? keyRows : []).forEach(r => {
         if (r && typeof r.provider === 'string') mapped[r.provider] = r;
@@ -210,6 +233,48 @@ export default function IntegrationsScreen({ navigation }: any) {
   const css = styles;
   const coreswift = providers.find(p => p.key === 'coreswift');
   const others = providers.filter(p => p.key !== 'coreswift');
+
+  async function onCreateForm() {
+    const name = formName.trim();
+    if (!name) {
+      Alert.alert('Name required', 'Give the form a name so you can tell it apart later.');
+      return;
+    }
+    setBusy('wtl-create');
+    try {
+      const r = await createWebToLeadConfig({ name });
+      setFormName('');
+      flash('Website form created');
+      await load();
+      if (r?.id) await onShowEmbed(r.id);
+    } catch (e: any) {
+      Alert.alert('Could not create the form', e?.message || 'Unknown error');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function onShowEmbed(id: string) {
+    setBusy('wtl-embed');
+    try {
+      const r = await getWebToLeadEmbed(id);
+      setEmbedFor(id);
+      setEmbedCode(String(r?.embed_code || ''));
+    } catch (e: any) {
+      Alert.alert('Could not build the form code', e?.message || 'Unknown error');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function onShareEmbed() {
+    if (!embedCode) return;
+    try {
+      await Share.share({ message: embedCode });
+    } catch {
+      // the user dismissed the sheet — nothing to report
+    }
+  }
 
   if (loading) {
     return (
@@ -452,6 +517,73 @@ export default function IntegrationsScreen({ navigation }: any) {
         </>
       )}
 
+      <Text style={[css.sectionLabel, { color: colors.textMuted }]}>Website forms</Text>
+      <View style={[css.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <Text style={[css.cardDesc, { color: colors.textMuted }]}>
+          Put a form on your own website. Every submission lands in this workspace as a lead —
+          paste the code below into the page where the form should appear.
+        </Text>
+        <TextInput
+          testID="wtl-form-name"
+          style={[css.input, { backgroundColor: colors.background, color: colors.text, borderColor: colors.border }]}
+          placeholder="Form name (e.g. Home page)"
+          placeholderTextColor={colors.textMuted}
+          value={formName}
+          onChangeText={setFormName}
+        />
+        <View style={css.btnRow}>
+          <TouchableOpacity
+            testID="wtl-form-create"
+            style={[css.btn, { backgroundColor: colors.primary, opacity: busy === 'wtl-create' ? 0.6 : 1 }]}
+            disabled={busy === 'wtl-create'}
+            onPress={onCreateForm}
+          >
+            <Text style={css.btnText}>{busy === 'wtl-create' ? 'Creating…' : 'Create form'}</Text>
+          </TouchableOpacity>
+        </View>
+
+        {forms.length === 0 ? (
+          <Text style={[css.empty, { color: colors.textMuted }]}>
+            No website forms yet — create one and its code appears here.
+          </Text>
+        ) : (
+          forms.map((f: any) => (
+            <View key={String(f.id)} style={{ marginTop: 10 }}>
+              <Text style={[css.statusLine, { color: colors.text }]}>
+                {f.name || 'Website form'}
+              </Text>
+              <TouchableOpacity
+                testID={`wtl-embed-${f.id}`}
+                onPress={() => onShowEmbed(String(f.id))}
+              >
+                <Text style={[css.upsell, { color: colors.primaryLight }]}>
+                  {embedFor === f.id ? 'Show the code again' : 'Show the code'}
+                </Text>
+              </TouchableOpacity>
+              {embedFor === f.id && !!embedCode && (
+                <View style={{ marginTop: 8 }}>
+                  <Text
+                    selectable
+                    style={[css.codeBox, { backgroundColor: colors.background, color: colors.text, borderColor: colors.border }]}
+                  >
+                    {embedCode}
+                  </Text>
+                  <View style={css.btnRow}>
+                    <TouchableOpacity
+                      testID="wtl-embed-share"
+                      style={[css.btnOutline, { borderColor: colors.border }]}
+                      onPress={onShareEmbed}
+                    >
+                      <Text style={[css.btnOutlineText, { color: colors.text }]}>Send the code to myself</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
+            </View>
+          ))
+        )}
+      </View>
+
       <Text style={[css.footer, { color: colors.textMuted }]}>
         {navigation ? 'Settings › Integrations · ' : ''}FunnelSwift Mobile
       </Text>
@@ -502,4 +634,11 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   footer: { fontSize: 11, textAlign: 'center', marginTop: 18 },
+  codeBox: {
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 10,
+    fontSize: 11,
+    fontFamily: 'monospace',
+  },
 });
