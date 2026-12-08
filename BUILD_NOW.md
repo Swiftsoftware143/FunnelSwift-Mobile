@@ -34,3 +34,13 @@ it lives on the web root.
   fine for internal distribution; **Play Store needs a real release key**.
 - The build takes a few minutes and produces 4 ABIs (arm64-v8a, armeabi-v7a, x86, x86_64).
 - `android/` is gitignored/generated. Only edit it if you also fix the generator.
+- **Permissions the app does NOT use are removed on purpose (1.0.53, 2026-12-08).** The app records
+  no audio and draws no overlay, so `RECORD_AUDIO` and `SYSTEM_ALERT_WINDOW` were stripped:
+  `app.json → expo.android.permissions` no longer lists the microphone, and
+  `android/app/src/main/AndroidManifest.xml` carries, for both:
+  `<uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove"/>`
+  `<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" tools:node="remove"/>`
+  (`SYSTEM_ALERT_WINDOW` is merged in from React Native's debug manifest; the `tools:node="remove"`
+  line is what keeps it out of the release APK.) If `android/` is ever regenerated, re-apply those
+  two lines and check the served APK with `deploy/verify-published-apk.py`, which now reads the
+  permission list out of the manifest it actually serves.

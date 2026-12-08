@@ -23,8 +23,14 @@ import zipfile
 
 LOCAL = "/opt/swift/apps/FunnelSwift-Mobile/android/app/build/outputs/apk/release/app-release.apk"
 LIVE = "/opt/swift/nginx/www/funnelswift/funnelswift.apk"
-NEW = ["No leads in this stage", "Try another stage, or All"]
-VERSION = "1.0.51"
+# 1.0.53 changes PERMISSIONS, not the JS bundle — no customer-facing sentence can discriminate it.
+# So the arms below read the served MANIFEST: the two permissions the app never used are gone from
+# the bytes a customer installs, and the ones it does use are still declared. The control arm is
+# the previous build's own manifest, which still declares them.
+PERMS_REMOVED = ["android.permission.RECORD_AUDIO", "android.permission.SYSTEM_ALERT_WINDOW"]
+PERMS_KEPT = ["android.permission.CAMERA", "android.permission.NFC",
+              "android.permission.ACCESS_FINE_LOCATION", "android.permission.READ_CONTACTS"]
+VERSION = "1.0.53"
 STABLE_URL = "https://funnelswift.net/funnelswift.apk"
 
 
@@ -140,10 +146,26 @@ req = urllib.request.Request("https://funnelswift.net/funnelswift.apk",
 edge = hashlib.md5(urllib.request.urlopen(req, timeout=180).read()).hexdigest()
 check("edge download == local artifact", edge == local_md5, f"edge={edge} local={local_md5}")
 
-served_bundle = zip_bytes(LIVE, "index.android.bundle")
-for s in NEW:
-    check(f"served bundle carries {s!r}", served_bundle.count(s.encode()) >= 1,
-          f"occurrences={served_bundle.count(s.encode())}")
+def manifest_perms(path):
+    """Every permission name in the APK's merged AndroidManifest.xml string pool."""
+    m = zip_bytes(path, "AndroidManifest.xml")
+    pos, pool = 8, []
+    while pos < len(m) - 8:
+        ctype, _h, csize = struct.unpack_from("<HHI", m, pos)
+        if csize == 0:
+            break
+        if ctype == 0x0001:
+            pool += _string_pool(m, pos)
+        pos += csize
+    return {s for s in pool if s.startswith("android.permission.")}
+
+
+served_perms = manifest_perms(LIVE)
+for p in PERMS_REMOVED:
+    check(f"served manifest does NOT ask for {p.split('.')[-1]}",
+          p not in served_perms, f"all={sorted(served_perms)}")
+for p in PERMS_KEPT:
+    check(f"served manifest still asks for {p.split('.')[-1]}", p in served_perms, "declared")
 
 served_version = attr_value(zip_bytes(LIVE, "AndroidManifest.xml"), "manifest", "versionName")
 check(f"served manifest versionName == {VERSION}", served_version == VERSION, f"versionName={served_version!r}")
@@ -161,9 +183,9 @@ for c in cands:
         control = path
         break
 if control:
-    cb = zip_bytes(control, "index.android.bundle")
-    absent = all(cb.count(s.encode()) == 0 for s in NEW)
-    check("control: previous build lacks the new sentence", absent, control.split("/")[-1])
+    cperms = manifest_perms(control)
+    check("control: previous build still asked for the removed permissions",
+          all(p in cperms for p in PERMS_REMOVED), control.split("/")[-1])
 else:
     print("SKIP control arm: no previous versioned mirror to compare")
 
