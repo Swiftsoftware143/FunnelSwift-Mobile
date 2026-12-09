@@ -22,6 +22,22 @@ interface Props {
 }
 
 /**
+ * The legal documents every store listing points at, linked from inside the app.
+ *
+ * The app creates accounts and asks for the camera, the contact book, the location and NFC, so
+ * both stores require the customer to be able to READ the privacy policy and the terms from the
+ * app itself — Google Play rejects an app whose privacy policy is only reachable from the store
+ * listing, and Apple 5.1.1 requires the same link wherever the app collects personal data. The
+ * three pages are served by the marketing site (live: 200), so this list is the whole wiring; the
+ * rows are ordinary links, not a second copy of the text.
+ */
+const LEGAL_LINKS: { key: string; label: string; url: string }[] = [
+  { key: 'privacy', label: 'Privacy Policy', url: 'https://funnelswift.net/privacy' },
+  { key: 'terms', label: 'Terms of Service', url: 'https://funnelswift.net/terms' },
+  { key: 'cookies', label: 'Cookie Policy', url: 'https://funnelswift.net/cookies' },
+];
+
+/**
  * The exit door (2026-12-03).
  *
  * This menu item used to be a one-line Alert: "contact support for account deletion or data export".
@@ -113,6 +129,26 @@ export default function PrivacySecurityModal({ onClose, onClosed }: Props) {
           </TouchableOpacity>
         </View>
 
+        <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>Legal</Text>
+        <View style={[styles.card, { backgroundColor: colors.surface }]}>
+          <Text style={[styles.body, { color: colors.text }]}>
+            The documents that govern this app and your workspace, readable here at any time.
+          </Text>
+          {LEGAL_LINKS.map(link => (
+            <TouchableOpacity
+              key={link.key}
+              testID={'legal-' + link.key}
+              accessibilityRole="link"
+              accessibilityLabel={link.label}
+              style={[styles.legalRow, { borderTopColor: colors.border }]}
+              onPress={() => Linking.openURL(link.url)}
+            >
+              <Text style={[styles.legalRowText, { color: colors.primary }]}>{link.label}</Text>
+              <Ionicons name="open-outline" size={16} color={colors.primary} />
+            </TouchableOpacity>
+          ))}
+        </View>
+
         <Text style={[styles.sectionTitle, { color: colors.error }]}>Close your account</Text>
         <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.error + '55', borderWidth: 1 }]}>
           <Text style={[styles.body, { color: colors.text }]}>
@@ -190,6 +226,8 @@ const styles = StyleSheet.create({
   sectionTitle: { fontSize: 13, fontWeight: '600', marginTop: 14, marginBottom: 8, textTransform: 'uppercase', letterSpacing: 0.4 },
   card: { padding: 14, borderRadius: 12, marginBottom: 10 },
   body: { fontSize: 14, lineHeight: 20 },
+  legalRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopWidth: 1, paddingVertical: 12 },
+  legalRowText: { fontSize: 15, fontWeight: '600' },
   label: { fontSize: 12, marginTop: 14, marginBottom: 6 },
   input: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
   error: { fontSize: 13, marginTop: 12, lineHeight: 18 },
