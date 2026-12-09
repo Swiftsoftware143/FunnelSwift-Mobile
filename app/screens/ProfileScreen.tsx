@@ -5,6 +5,7 @@ import {
   StyleSheet,
   TouchableOpacity,
   Alert,
+  Linking,
   Modal,
   Image,
   ActivityIndicator,
@@ -123,10 +124,24 @@ export default function ProfileScreen({ navigation }: any) {
     {
       icon: 'help-circle' as const,
       title: 'Help & Support',
+      // These used to be two URLs inside a wall of Alert text: a phone cannot open an address it
+      // cannot press, so the customer had to retype `support@funnelswift.net` or the guide link
+      // from memory. Each answer is now a button that opens the right app.
       onPress: () => {
         Alert.alert(
           'Help & Support',
-          'For support inquiries, please email:\nsupport@funnelswift.net\n\nDocumentation:\nhttps://funnelswift.net/guide'
+          'Email the team, or read the guide. Both open in your own apps.',
+          [
+            {
+              text: 'Email support',
+              onPress: () => Linking.openURL('mailto:support@funnelswift.net?subject=FunnelSwift%20Mobile%20support'),
+            },
+            {
+              text: 'Open the guide',
+              onPress: () => Linking.openURL('https://funnelswift.net/guide'),
+            },
+            { text: 'Close', style: 'cancel' },
+          ],
         );
       },
     },
