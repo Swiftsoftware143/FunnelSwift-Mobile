@@ -31,9 +31,18 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../../lib/ThemeContext';
 import {
   createWebToLeadConfig,
+  deleteWebToLeadConfig,
   getWebToLeadConfigs,
   getWebToLeadEmbed,
+  updateWebToLeadConfig,
 } from '../../lib/http';
+import {
+  deleteWarning,
+  formStateLine,
+  isFormPaused,
+  renameBody,
+  toggleFormActive,
+} from '../../lib/webForms';
 import {
   CORESWIFT_UPSELL_URL,
   type CoreSwiftList,
@@ -80,6 +89,10 @@ export default function IntegrationsScreen({ navigation }: any) {
   const [formName, setFormName] = useState('');
   const [embedFor, setEmbedFor] = useState<string | null>(null);
   const [embedCode, setEmbedCode] = useState('');
+  // Rename is INLINE (no Alert.prompt: Android has no prompt) and pause/delete confirm first —
+  // a mistyped tap on a phone must not switch off a live form on a customer's website.
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [renameText, setRenameText] = useState('');
 
   const load = useCallback(async () => {
     try {
@@ -274,6 +287,92 @@ export default function IntegrationsScreen({ navigation }: any) {
     } catch {
       // the user dismissed the sheet — nothing to report
     }
+  }
+
+  // ── A form's own actions: rename, pause/resume, delete ──
+  // Each one talks to the API and then re-reads the list, so the row shows what the server holds
+  // rather than what this screen hoped it would hold.
+  function onStartRename(f: any) {
+    setRenaming(String(f.id));
+    setRenameText(String(f.name || ''));
+  }
+
+  async function onSaveRename(f: any) {
+    const body = renameBody(renameText);
+    if (!body) {
+      Alert.alert('Name required', 'Give the form a name so you can tell it apart later.');
+      return;
+    }
+    if (body.name === String(f.name || '')) {
+      setRenaming(null);
+      return;
+    }
+    setBusy('wtl-rename');
+    try {
+      await updateWebToLeadConfig(String(f.id), body);
+      setRenaming(null);
+      flash('Form renamed');
+      await load();
+    } catch (e: any) {
+      Alert.alert('Could not rename the form', e?.message || 'Unknown error');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function onToggleForm(f: any) {
+    const { body, next } = toggleFormActive(f);
+    Alert.alert(
+      next ? 'Turn this form back on?' : 'Pause this form?',
+      next
+        ? 'The code on your site starts saving visitors as leads again.'
+        : 'The code on your site stays exactly where it is, but new submissions are not saved until you turn it back on.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: next ? 'Turn on' : 'Pause',
+          onPress: async () => {
+            setBusy('wtl-toggle');
+            try {
+              await updateWebToLeadConfig(String(f.id), body);
+              flash(next ? 'Form is live again' : 'Form paused — nothing is being saved');
+              await load();
+            } catch (e: any) {
+              Alert.alert('Could not change the form', e?.message || 'Unknown error');
+            } finally {
+              setBusy(null);
+            }
+          },
+        },
+      ],
+    );
+  }
+
+  function onDeleteForm(f: any) {
+    Alert.alert('Delete this form?', deleteWarning(f), [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          setBusy('wtl-delete');
+          try {
+            await deleteWebToLeadConfig(String(f.id));
+            if (embedFor === String(f.id)) {
+              setEmbedFor(null);
+              setEmbedCode('');
+            }
+            if (renaming === String(f.id)) setRenaming(null);
+            flash('Form deleted');
+            await load();
+          } catch (e: any) {
+            Alert.alert('Could not delete the form', e?.message || 'Unknown error');
+          } finally {
+            setBusy(null);
+          }
+        },
+      },
+    ]);
   }
 
   if (loading) {
@@ -521,7 +620,8 @@ export default function IntegrationsScreen({ navigation }: any) {
       <View style={[css.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
         <Text style={[css.cardDesc, { color: colors.textMuted }]}>
           Put a form on your own website. Every submission lands in this workspace as a lead —
-          paste the code below into the page where the form should appear.
+          paste the code below into the page where the form should appear. Pause a form to stop
+          collecting without touching your site; delete it to retire the code for good.
         </Text>
         <TextInput
           testID="wtl-form-name"
@@ -548,18 +648,97 @@ export default function IntegrationsScreen({ navigation }: any) {
           </Text>
         ) : (
           forms.map((f: any) => (
-            <View key={String(f.id)} style={{ marginTop: 10 }}>
-              <Text style={[css.statusLine, { color: colors.text }]}>
-                {f.name || 'Website form'}
-              </Text>
-              <TouchableOpacity
-                testID={`wtl-embed-${f.id}`}
-                onPress={() => onShowEmbed(String(f.id))}
-              >
-                <Text style={[css.upsell, { color: colors.primaryLight }]}>
-                  {embedFor === f.id ? 'Show the code again' : 'Show the code'}
-                </Text>
-              </TouchableOpacity>
+            <View
+              key={String(f.id)}
+              style={[css.formRow, { borderColor: colors.border }]}
+            >
+              {renaming === String(f.id) ? (
+                <View>
+                  <TextInput
+                    testID={`wtl-rename-input-${f.id}`}
+                    style={[css.input, { backgroundColor: colors.background, color: colors.text, borderColor: colors.border }]}
+                    value={renameText}
+                    onChangeText={setRenameText}
+                    autoFocus
+                    maxLength={255}
+                    placeholder="Form name (e.g. Home page)"
+                    placeholderTextColor={colors.textMuted}
+                    onSubmitEditing={() => onSaveRename(f)}
+                  />
+                  <View style={css.btnRow}>
+                    <TouchableOpacity
+                      testID={`wtl-rename-save-${f.id}`}
+                      style={[css.btn, { backgroundColor: colors.primary, opacity: busy === 'wtl-rename' ? 0.6 : 1 }]}
+                      disabled={busy === 'wtl-rename'}
+                      onPress={() => onSaveRename(f)}
+                    >
+                      <Text style={css.btnText}>{busy === 'wtl-rename' ? 'Saving…' : 'Save name'}</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      testID={`wtl-rename-cancel-${f.id}`}
+                      style={[css.btnOutline, { borderColor: colors.border }]}
+                      onPress={() => setRenaming(null)}
+                    >
+                      <Text style={[css.btnOutlineText, { color: colors.text }]}>Cancel</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ) : (
+                <View>
+                  <View style={css.formHead}>
+                    <Text style={[css.statusLine, css.formTitle, { color: colors.text }]} numberOfLines={1}>
+                      {f.name || 'Website form'}
+                    </Text>
+                    <View style={[css.badge, { backgroundColor: isFormPaused(f) ? colors.warning : colors.success }]}>
+                      <Text style={[css.badgeText, { color: '#0f1117' }]}>
+                        {isFormPaused(f) ? 'Paused' : 'Live'}
+                      </Text>
+                    </View>
+                  </View>
+                  {/* The state sentence is the point of the badge: a paused form still shows its
+                      code on the customer's site, so nothing on their page tells them why leads
+                      stopped arriving. */}
+                  <Text style={[css.formState, { color: isFormPaused(f) ? colors.warning : colors.textMuted }]}>
+                    {formStateLine(f)}
+                  </Text>
+                  <View style={css.btnRow}>
+                    <TouchableOpacity
+                      testID={`wtl-embed-${f.id}`}
+                      style={[css.btnOutline, { borderColor: colors.border }]}
+                      onPress={() => onShowEmbed(String(f.id))}
+                    >
+                      <Text style={[css.btnOutlineText, { color: colors.primaryLight }]}>
+                        {embedFor === f.id ? 'Show the code again' : 'Show the code'}
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      testID={`wtl-rename-${f.id}`}
+                      style={[css.btnOutline, { borderColor: colors.border }]}
+                      onPress={() => onStartRename(f)}
+                    >
+                      <Text style={[css.btnOutlineText, { color: colors.text }]}>Rename</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      testID={`wtl-toggle-${f.id}`}
+                      style={[css.btnOutline, { borderColor: colors.border }]}
+                      disabled={busy === 'wtl-toggle'}
+                      onPress={() => onToggleForm(f)}
+                    >
+                      <Text style={[css.btnOutlineText, { color: isFormPaused(f) ? colors.success : colors.warning }]}>
+                        {isFormPaused(f) ? 'Turn on' : 'Pause'}
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      testID={`wtl-delete-${f.id}`}
+                      style={[css.btnOutline, { borderColor: colors.border }]}
+                      disabled={busy === 'wtl-delete'}
+                      onPress={() => onDeleteForm(f)}
+                    >
+                      <Text style={[css.btnOutlineText, { color: colors.error }]}>Delete</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
               {embedFor === f.id && !!embedCode && (
                 <View style={{ marginTop: 8 }}>
                   <Text
@@ -607,6 +786,12 @@ const styles = StyleSheet.create({
   cardDesc: { fontSize: 12, marginTop: 6 },
   coreBody: { marginTop: 8, marginBottom: 4 },
   statusLine: { fontSize: 13, fontWeight: '600' },
+  // One form's own block inside the Website forms card: separated, with its state line and its four
+  // actions. The name shrinks so the Live/Paused badge never gets pushed off the row.
+  formRow: { borderTopWidth: 1, paddingTop: 10, marginTop: 12 },
+  formHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  formTitle: { flexShrink: 1 },
+  formState: { fontSize: 12, marginTop: 4 },
   statusDirection: { fontSize: 12, marginTop: 2 },
   cta: { fontSize: 12, marginTop: 8, fontWeight: '600' },
   upsell: { fontSize: 12, fontWeight: '700', marginTop: 4, textDecorationLine: 'underline' },
