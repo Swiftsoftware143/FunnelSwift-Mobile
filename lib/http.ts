@@ -283,6 +283,57 @@ export function bulkDeleteLeads(ids: string[]) {
 }
 
 /**
+ * THE WORKSPACE'S LEADS AS A FILE — `GET /api/v1/leads/export?format=csv`.
+ *
+ * Measured live 2026-12-10: a 200 carries `text/csv; charset=utf-8` and the body IS the file (header
+ * line `Name,Email,Phone,Company,Source,Stage,Status,Score,Notes,Created`, one line per lead); a
+ * workspace whose plan does not include `has_import_export` gets **402** with
+ * `{"error": "<a sentence naming the tier that includes it and pointing at Upgrade>", "status": 402}`.
+ *
+ * `search` is the Leads screen's own search box: the server narrows the FILE the same way it narrows
+ * the list (`q=`), so the customer never saves rows they had filtered out (that defect is why the
+ * route takes `q` at all).
+ *
+ * This is NOT `request()`: the body is text, not JSON, and a 402 is a plan answer the screen must
+ * render — so the status and the server's sentence come back to the caller instead of being thrown.
+ */
+export async function exportLeadsCsv(
+  search?: string,
+): Promise<{ status: number; csv: string | null; error: string | null }> {
+  const token = await getToken();
+  const headers: Record<string, string> = { Accept: 'text/csv' };
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  const q = (search || '').trim();
+  const endpoint = `/leads/export?format=csv${q ? `&q=${encodeURIComponent(q)}` : ''}`;
+
+  // A workspace can hold thousands of leads; the file is built server-side, so give it longer than
+  // the interactive 30 s ceiling before calling it a failure.
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 90000);
+  try {
+    const response = await fetch(`${API_BASE}${endpoint}`, { headers, signal: controller.signal });
+    if (response.status === 401) {
+      await removeToken();
+      if (token) notifySessionExpired();
+      throw new ApiError('Unauthorized', 401);
+    }
+    if (!response.ok) {
+      let message = `Request failed (${response.status})`;
+      try {
+        const body = await response.json();
+        message = body.error || body.message || message;
+      } catch {}
+      return { status: response.status, csv: null, error: message };
+    }
+    return { status: response.status, csv: await response.text(), error: null };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/**
  * The people who can own a lead: GET /api/v1/team/members -> { members, seats, you }.
  * Active logins only, so the picker can never hand a lead to somebody who cannot sign in.
  */

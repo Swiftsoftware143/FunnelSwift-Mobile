@@ -12,13 +12,17 @@ import {
   Linking,
   Animated,
   PanResponder,
+  Platform,
+  Share,
 } from 'react-native';
+import * as FileSystem from 'expo-file-system/legacy';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRoute } from '@react-navigation/native';
 import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
 import * as bulk from '../../lib/bulkSelect';
 import * as bulkAct from '../../lib/bulkAct';
+import * as leadExport from '../../lib/leadExport';
 import BulkActionSheet from '../components/BulkActionSheet';
 import { DEFAULT_LEAD_STAGES, leadStagesFrom, stageLabel } from '../../lib/leadStages';
 import {
@@ -113,6 +117,74 @@ export default function LeadsScreen({ navigation }: any) {
   const [chosen, setChosen] = useState<string[]>([]);
   const [tagCatalogue, setTagCatalogue] = useState<Array<{ name: string; group?: string }>>([]);
   const [tagCatalogueNote, setTagCatalogueNote] = useState<string | null>(null);
+
+  // ── Export the list as a file (2026-12-10) ──
+  // The server has streamed a real CSV since the export was repaired, and the web console has the
+  // button; the phone had no door at all, so "get my leads out" meant finding a desk. The file the
+  // customer saves is the one the SERVER built (lib/leadExport.ts documents the measured contract),
+  // narrowed by the same search box as the list.
+  const [exporting, setExporting] = useState(false);
+
+  /**
+   * Save the workspace's leads to a file the customer picks a folder for.
+   *
+   * A 402 is a PLAN answer, not a failure: the server's sentence already names the tier that
+   * includes the export, so the alert quotes it and offers the Upgrade door. Every other refusal is
+   * reported as it came, and nothing is ever claimed to have been saved unless the write returned.
+   */
+  async function exportLeadsAction() {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const result = await http.exportLeadsCsv(searchQuery);
+      if (result.error) {
+        if (result.status === 402) {
+          Alert.alert(
+            'Export needs a paid plan',
+            leadExport.planRefusalSentence(result.error),
+            [
+              { text: 'Not now', style: 'cancel' },
+              { text: 'See plans', onPress: () => navigation.navigate('Upgrade') },
+            ],
+          );
+        } else {
+          Alert.alert('Export failed', result.error);
+        }
+        return;
+      }
+      const csv = result.csv || '';
+      const rows = leadExport.countLeads(csv);
+      if (rows === 0 || !leadExport.looksLikeCsv(csv)) {
+        Alert.alert('Nothing to export', leadExport.emptySentence(searchQuery.trim().length > 0));
+        return;
+      }
+      const filename = leadExport.exportFilename();
+
+      if (Platform.OS === 'android') {
+        // Android: the customer picks the folder, then the file is written through the Storage
+        // Access Framework. That leaves a real file in Downloads (or wherever they chose) instead
+        // of something buried in the app's private storage.
+        const dir = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
+        if (!dir.granted) return; // they backed out of the folder picker: nothing happened
+        const uri = await FileSystem.StorageAccessFramework.createFileAsync(
+          dir.directoryUri,
+          filename,
+          'text/csv',
+        );
+        await FileSystem.writeAsStringAsync(uri, csv, {
+          encoding: FileSystem.EncodingType.UTF8,
+        });
+        Alert.alert('Export saved', leadExport.savedSentence(rows, filename));
+      } else {
+        // iOS has no folder picker here; the CSV text goes to the share sheet (Mail, Files, AirDrop).
+        await Share.share({ message: csv, title: filename });
+      }
+    } catch (e: any) {
+      Alert.alert('Export failed', e?.message || 'The file could not be written. Try again.');
+    } finally {
+      setExporting(false);
+    }
+  }
 
   // Typing must not fire one request per keystroke.
   useEffect(() => {
@@ -603,20 +675,41 @@ export default function LeadsScreen({ navigation }: any) {
 
       {!selectMode && (
       <>
-      <View style={[styles.searchContainer, { backgroundColor: colors.surface }]}>
-        <Ionicons name="search" size={18} color={colors.textMuted} />
-        <TextInput
-          style={[styles.searchInput, { color: colors.text }]}
-          placeholder="Search leads..."
-          placeholderTextColor={colors.textMuted}
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-        />
-        {searchQuery.length > 0 && (
-          <TouchableOpacity onPress={() => setSearchQuery('')}>
-            <Ionicons name="close-circle" size={18} color={colors.textMuted} />
-          </TouchableOpacity>
-        )}
+      <View style={styles.searchRow}>
+        <View style={[styles.searchBox, { backgroundColor: colors.surface }]}>
+          <Ionicons name="search" size={18} color={colors.textMuted} />
+          <TextInput
+            style={[styles.searchInput, { color: colors.text }]}
+            placeholder="Search leads..."
+            placeholderTextColor={colors.textMuted}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+          />
+          {searchQuery.length > 0 && (
+            <TouchableOpacity onPress={() => setSearchQuery('')}>
+              <Ionicons name="close-circle" size={18} color={colors.textMuted} />
+            </TouchableOpacity>
+          )}
+        </View>
+        {/* The list as a file. The search box above narrows the FILE too, exactly as it narrows the
+            rows, so what the customer saves is what they were looking at (2026-12-10). */}
+        <TouchableOpacity
+          onPress={exportLeadsAction}
+          disabled={exporting}
+          style={[
+            styles.exportBtn,
+            { borderColor: colors.border, opacity: exporting ? 0.5 : 1 },
+          ]}
+          accessibilityLabel="Export these leads as a CSV file"
+          accessibilityRole="button"
+        >
+          {exporting ? (
+            <ActivityIndicator size="small" color={colors.primary} />
+          ) : (
+            <Ionicons name="download-outline" size={17} color={colors.primary} />
+          )}
+          <Text style={[styles.exportBtnText, { color: colors.primary }]}>CSV</Text>
+        </TouchableOpacity>
       </View>
 
       <View style={styles.filterRow}>
@@ -790,12 +883,21 @@ const styles = StyleSheet.create({
     borderRadius: 8, marginLeft: 4,
   },
   swipeActionText: { color: '#fff', fontSize: 11, fontWeight: '600', marginTop: 2 },
-  searchContainer: {
+  searchRow: {
     flexDirection: 'row', alignItems: 'center',
-    marginHorizontal: 16, marginTop: 12,
+    marginHorizontal: 16, marginTop: 12, gap: 8,
+  },
+  searchBox: {
+    flex: 1,
+    flexDirection: 'row', alignItems: 'center',
     paddingHorizontal: 12, height: 42,
     borderRadius: 10, gap: 8,
   },
+  exportBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5,
+    height: 42, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1,
+  },
+  exportBtnText: { fontSize: 13, fontWeight: '700' },
   searchInput: { flex: 1, fontSize: 15, height: 42 },
   filterRow: { marginVertical: 8 },
   filterList: { paddingHorizontal: 16, gap: 8 },
