@@ -19,6 +19,7 @@ import KineticCardsScreen from './app/screens/KineticCardsScreen';
 import IntegrationsScreen from './app/screens/IntegrationsScreen';
 import UpgradeScreen from './app/screens/UpgradeScreen';
 import TeamScreen from './app/screens/TeamScreen';
+import ActivityScreen from './app/screens/ActivityScreen';
 
 const Stack = createStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -125,6 +126,11 @@ function RootNavigator() {
           name="Team"
           component={TeamScreen}
           options={{ title: 'Team' }}
+        />
+        <Stack.Screen
+          name="Activity"
+          component={ActivityScreen}
+          options={{ title: 'Activity' }}
         />
       </Stack.Navigator>
     </NavigationContainer>

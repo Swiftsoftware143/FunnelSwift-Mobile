@@ -430,9 +430,23 @@ export function updateSettings(data: Record<string, any>) {
   });
 }
 
-// Activity log for dashboard
+// Activity feed — the workspace's own history. SHAPE MEASURED LIVE 2026-12-10: the route answers
+// a BARE ARRAY of rows {id, tenant_id, user_id, action, entity_type, entity_id, metadata,
+// created_at}; `action` is the app's own vocabulary (lead.created, stage_change, tag.created,
+// page.created, api_key_created, admin_impersonate, …) and `metadata` carries the nouns
+// (lead.created -> {name, source}, stage_change -> {new_stage}).
+export type ActivityRow = {
+  id: string;
+  action: string;
+  entity_type: string | null;
+  entity_id: string | null;
+  user_id: string | null;
+  metadata: Record<string, any> | null;
+  created_at: string;
+};
+
 export function getActivityLog() {
-  return request<any[]>('/dashboard/activity');
+  return request<ActivityRow[]>('/dashboard/activity');
 }
 
 // ── Web-to-Lead Widgets ──

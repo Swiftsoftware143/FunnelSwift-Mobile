@@ -117,6 +117,14 @@ export default function ProfileScreen({ navigation }: any) {
       onPress: () => navigation.navigate('Team'),
     },
     {
+      icon: 'pulse' as const,
+      title: 'Activity',
+      // The workspace's own feed (2026-12-10): captures, stage moves, tags and card pages, read
+      // from GET /dashboard/activity — a route the phone never called, so what happened to a lead
+      // after it was captured was invisible on the device.
+      onPress: () => navigation.navigate('Activity'),
+    },
+    {
       icon: 'notifications' as const,
       title: 'Notifications',
       onPress: () => setShowNotifications(true),

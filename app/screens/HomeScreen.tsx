@@ -216,6 +216,14 @@ export default function HomeScreen({ navigation }: any) {
             </View>
           )}
           
+          <TouchableOpacity
+            onPress={() => navigation.navigate('Activity')}
+            style={{ marginRight: 12 }}
+            accessibilityRole="button"
+            accessibilityLabel="Activity feed"
+          >
+            <Ionicons name="pulse" size={22} color={colors.primary} />
+          </TouchableOpacity>
           <TouchableOpacity onPress={handleShareApp} style={{ marginRight: 12 }}>
             <Ionicons name="share-outline" size={22} color={colors.primary} />
           </TouchableOpacity>
