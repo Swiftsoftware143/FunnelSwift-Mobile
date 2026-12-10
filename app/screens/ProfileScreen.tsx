@@ -9,6 +9,7 @@ import {
   Modal,
   Image,
   ActivityIndicator,
+  ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../lib/AuthContext';
@@ -18,6 +19,7 @@ import AccountSettingsModal from '../components/AccountSettingsModal';
 import NotificationsModal from '../components/NotificationsModal';
 import PrivacySecurityModal from '../components/PrivacySecurityModal';
 import appJson from '../../app.json';
+import { usageCard, type UsageRow } from '../../lib/usage';
 
 // The version this build actually is. It used to be the literal "v1.0.5" on this screen while the
 // shipped app was 1.0.23 — a customer reading their own profile was told a version six months old,
@@ -36,6 +38,13 @@ export default function ProfileScreen({ navigation }: any) {
   // changed in the console is what this screen says.
   const [me, setMe] = useState<any>(null);
   const [loadingMe, setLoadingMe] = useState(true);
+  // HOW MUCH OF THE PLAN IS ALREADY SPENT (2026-12-10). `GET /api/v1/me/usage` has carried every
+  // counter AND its ceiling since 2026-11-19 and the phone never called it, so a rep could be
+  // refused mid-capture ("Your plan does not include more leads") by a limit they had no way to see
+  // coming — and the Card Scanner spends a metered scan per upload with no warning at all. The rule
+  // that turns the answer into rows is lib/usage.ts; a failed read leaves this null and the card
+  // away, because an allowance nobody measured must never be painted.
+  const [usage, setUsage] = useState<{ rows: UsageRow[]; headline: string; warn: boolean } | null>(null);
 
   const refreshMe = useCallback(async () => {
     try {
@@ -48,9 +57,21 @@ export default function ProfileScreen({ navigation }: any) {
     }
   }, []);
 
+  // Read independently of the profile: a usage failure must not blank the name/picture, and a
+  // profile failure must not claim the workspace is out of leads.
+  const refreshUsage = useCallback(async () => {
+    try {
+      const card = usageCard(await http.getUsage());
+      setUsage(card.rows.length > 0 ? card : null);
+    } catch {
+      // silent — the card stays away
+    }
+  }, []);
+
   useEffect(() => {
     refreshMe();
-  }, [refreshMe]);
+    refreshUsage();
+  }, [refreshMe, refreshUsage]);
 
   const avatarUri = http.absoluteMediaUrl(me?.avatar_url);
   const displayName = me?.name || user?.name || user?.email || 'User';
@@ -165,6 +186,11 @@ export default function ProfileScreen({ navigation }: any) {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
+      {/* The body scrolls (2026-12-10). It was a plain View, which clipped whatever did not fit: the
+          version line at the bottom already sat past the fold on a small phone, and the usage card
+          below adds real content above it. Modals stay OUTSIDE the scroller so a sheet still opens
+          over the whole screen. */}
+      <ScrollView contentContainerStyle={styles.scrollBody} showsVerticalScrollIndicator={false}>
       <View style={[styles.profileHeader, { backgroundColor: colors.surface }]}>
         {avatarUri ? (
           <Image source={{ uri: avatarUri }} style={styles.avatarImage} />
@@ -197,6 +223,67 @@ export default function ProfileScreen({ navigation }: any) {
         )}
       </View>
 
+      {/* PLAN USAGE — the counters the gates enforce, with their real ceilings. Painted only from a
+          successful read (see refreshUsage); a failed read leaves the card away rather than telling
+          a workspace it has unlimited leads. Tapping a warning opens the plans door the same way the
+          plan badge does. */}
+      {usage && usage.rows.length > 0 && (
+        <View style={[styles.usageCard, { backgroundColor: colors.surface }]}>
+          <View style={styles.usageTitleRow}>
+            <Text style={[styles.usageTitle, { color: colors.text }]}>Plan usage</Text>
+            {planLabel !== '' && (
+              <Text style={[styles.usagePlan, { color: colors.textMuted }]} numberOfLines={1}>
+                {planLabel}
+              </Text>
+            )}
+          </View>
+          <Text style={[styles.usageHeadline, { color: usage.warn ? colors.warning : colors.textMuted }]}>
+            {usage.headline}
+          </Text>
+          {usage.rows.map(row => {
+            const tone =
+              row.state === 'full' ? colors.error : row.state === 'near' ? colors.warning : colors.text;
+            return (
+              <View key={row.key} style={styles.usageRow}>
+                <Text style={[styles.usageLabel, { color: colors.textMuted }]}>{row.label}</Text>
+                <View style={styles.usageValueCol}>
+                  {row.progress != null && (
+                    <View style={[styles.usageTrack, { backgroundColor: colors.border }]}>
+                      <View
+                        style={[
+                          styles.usageFill,
+                          {
+                            width: `${Math.round(row.progress * 100)}%`,
+                            backgroundColor:
+                              row.state === 'full'
+                                ? colors.error
+                                : row.state === 'near'
+                                  ? colors.warning
+                                  : colors.primary,
+                          },
+                        ]}
+                      />
+                    </View>
+                  )}
+                  <Text style={[styles.usageValue, { color: tone }]}>{row.text}</Text>
+                </View>
+              </View>
+            );
+          })}
+          {usage.warn && (
+            <TouchableOpacity
+              style={[styles.usageDoor, { borderColor: colors.primary }]}
+              onPress={() => navigation.navigate('Upgrade')}
+              accessibilityRole="button"
+              accessibilityLabel="See plans to raise a limit"
+            >
+              <Text style={[styles.usageDoorText, { color: colors.primary }]}>See plans to raise a limit</Text>
+              <Ionicons name="chevron-forward" size={14} color={colors.primary} />
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
+
       <View style={styles.menuContainer}>
         {menuItems.map((item, index) => (
           <TouchableOpacity
@@ -222,6 +309,7 @@ export default function ProfileScreen({ navigation }: any) {
       <Text style={[styles.version, { color: colors.textMuted }]}>
         FunnelSwift Mobile {APP_VERSION ? 'v' + APP_VERSION : ''}
       </Text>
+      </ScrollView>
 
       {/* Modals */}
       <Modal
@@ -259,6 +347,7 @@ export default function ProfileScreen({ navigation }: any) {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  scrollBody: { paddingBottom: 8 },
   profileHeader: { alignItems: 'center', padding: 24, marginBottom: 16 },
   avatar: {
     width: 80,
@@ -300,4 +389,32 @@ const styles = StyleSheet.create({
   },
   signOutText: { fontSize: 16, fontWeight: '600', marginLeft: 8 },
   version: { textAlign: 'center', marginTop: 24, fontSize: 12 },
+  // Plan usage card (2026-12-10)
+  usageCard: {
+    marginHorizontal: 16,
+    marginBottom: 16,
+    padding: 16,
+    borderRadius: 12,
+  },
+  usageTitleRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
+  usageTitle: { fontSize: 16, fontWeight: '700' },
+  usagePlan: { fontSize: 12, flexShrink: 1, marginLeft: 8, textAlign: 'right' },
+  usageHeadline: { fontSize: 12, marginTop: 4, marginBottom: 10 },
+  usageRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 5 },
+  usageLabel: { fontSize: 13, width: 92 },
+  usageValueCol: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  usageTrack: { flex: 1, height: 6, borderRadius: 3, overflow: 'hidden' },
+  usageFill: { height: 6, borderRadius: 3 },
+  usageValue: { fontSize: 13, fontWeight: '600', minWidth: 96, textAlign: 'right' },
+  usageDoor: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    marginTop: 10,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  usageDoorText: { fontSize: 13, fontWeight: '600' },
 });

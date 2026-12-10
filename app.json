@@ -2,7 +2,7 @@
   "expo": {
     "name": "FunnelSwift Mobile",
     "slug": "funnelswift-mobile",
-    "version": "1.0.62",
+    "version": "1.0.63",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -35,7 +35,7 @@
         "backgroundColor": "#0f1117"
       },
       "package": "com.ggc.funnelswift",
-      "versionCode": 42,
+      "versionCode": 43,
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.ACCESS_COARSE_LOCATION",

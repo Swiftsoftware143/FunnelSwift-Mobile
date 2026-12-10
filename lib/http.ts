@@ -342,6 +342,14 @@ export function getDashboardStats() {
   return request<any>('/dashboard/stats');
 }
 
+// How much of the plan this workspace has used, and the ceilings the gates compare against
+// (`GET /api/v1/me/usage` -> { cards, leads, tags, forms, domains, team, qr_codes, ocr_scans,
+// limits: { …same keys… } }). Read by the Profile screen's usage card; the rule that turns the
+// answer into rows lives in lib/usage.ts so it can be exercised outside the app.
+export function getUsage() {
+  return request<any>('/me/usage');
+}
+
 // Profile & Settings
 export function updateProfile(data: Record<string, any>) {
   return request<any>('/auth/profile', {
