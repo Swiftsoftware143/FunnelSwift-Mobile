@@ -11,6 +11,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
+import { describeActivity, relativeTime } from '../../lib/activity';
+import type { ActivityRow } from '../../lib/http';
 
 /**
  * The workspace's activity feed.
@@ -30,99 +32,9 @@ import * as http from '../../lib/http';
  * which would read like a quiet workspace.
  */
 
-type Activity = {
-  id: string;
-  action: string;
-  entity_type: string | null;
-  entity_id: string | null;
-  user_id: string | null;
-  metadata: Record<string, any> | null;
-  created_at: string;
-};
-
-function human(value: string | null | undefined): string {
-  if (!value) return '';
-  const s = String(value).replace(/[_.]+/g, ' ').trim();
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
-
-function relativeTime(iso: string): string {
-  const then = new Date(iso).getTime();
-  if (!Number.isFinite(then)) return '';
-  const diff = Math.max(0, Date.now() - then);
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return mins + 'm ago';
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return hours + 'h ago';
-  const days = Math.floor(hours / 24);
-  if (days < 7) return days + 'd ago';
-  return new Date(iso).toLocaleDateString();
-}
-
-/** One row, said the way a rep would say it. Unknown actions fall back to their own words. */
-function describe(row: Activity): { icon: keyof typeof Ionicons.glyphMap; title: string; sub: string } {
-  const meta = row.metadata || {};
-  const action = (row.action || '').toLowerCase();
-  const name = typeof meta.name === 'string' ? meta.name : '';
-
-  switch (action) {
-    case 'lead.created':
-      return {
-        icon: 'person-add',
-        title: name ? 'New lead — ' + name : 'New lead captured',
-        sub: meta.source ? 'via ' + human(meta.source) : 'captured into this workspace',
-      };
-    case 'stage_change':
-      return {
-        icon: 'swap-horizontal',
-        title: 'A lead moved to ' + (human(meta.new_stage) || 'a new stage'),
-        sub: 'pipeline updated',
-      };
-    case 'lead.archived':
-      return { icon: 'trash-bin', title: name ? 'Lead deleted — ' + name : 'A lead was deleted', sub: '' };
-    case 'tag.created':
-      return { icon: 'pricetag', title: 'Tag created — ' + (name || 'unnamed'), sub: '' };
-    case 'tag.updated':
-      return { icon: 'pricetag', title: 'Tag updated — ' + (name || 'unnamed'), sub: '' };
-    case 'page.created':
-      return { icon: 'albums', title: 'Card page created — ' + (name || 'unnamed'), sub: 'Kinetic Cards' };
-    case 'page.updated':
-      return { icon: 'albums', title: 'Card page updated — ' + (name || 'unnamed'), sub: 'Kinetic Cards' };
-    case 'page.archived':
-      return { icon: 'albums', title: 'Card page archived — ' + (name || 'unnamed'), sub: '' };
-    case 'web_to_lead.created':
-      return { icon: 'globe', title: 'Website form added — ' + (name || 'unnamed'), sub: 'leads captured here land in this workspace' };
-    case 'campaign.created':
-      return { icon: 'megaphone', title: 'Campaign created — ' + (name || 'unnamed'), sub: '' };
-    case 'campaign.archived':
-      return { icon: 'megaphone', title: 'Campaign archived — ' + (name || 'unnamed'), sub: '' };
-    case 'qr_code.created':
-      return { icon: 'qr-code', title: 'QR code created — ' + (name || 'unnamed'), sub: '' };
-    case 'webhook.created':
-    case 'webhook.updated':
-    case 'webhook.archived':
-      return { icon: 'git-network', title: human(action), sub: name ? name : '' };
-    case 'funnel.created':
-      return { icon: 'git-merge', title: 'Funnel created — ' + (name || 'unnamed'), sub: '' };
-    case 'api_key_created':
-      return { icon: 'key', title: 'API key created', sub: name ? name : '' };
-    case 'api_key_revoked':
-      return { icon: 'key', title: 'API key revoked', sub: name ? name : '' };
-    case 'api_key_regenerated':
-      return { icon: 'key', title: 'API key regenerated', sub: name ? name : '' };
-    case 'api_key_revealed':
-      return { icon: 'key', title: 'API key revealed', sub: name ? name : '' };
-    case 'admin_impersonate':
-      return { icon: 'shield-checkmark', title: 'Support signed in to view this workspace', sub: '' };
-    default:
-      return { icon: 'ellipse', title: human(row.action) || 'Workspace updated', sub: human(row.entity_type) };
-  }
-}
-
 export default function ActivityScreen({ navigation }: any) {
   const { colors } = useTheme();
-  const [rows, setRows] = useState<Activity[]>([]);
+  const [rows, setRows] = useState<ActivityRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadNote, setLoadNote] = useState<string | null>(null);
@@ -154,10 +66,12 @@ export default function ActivityScreen({ navigation }: any) {
     load();
   }, [load]);
 
-  function open(row: Activity) {
+  function open(row: ActivityRow) {
     if (row.entity_type === 'lead' && row.entity_id) {
       const name = (row.metadata || {}).name;
-      navigation.navigate('LeadDetail', { lead: { id: row.entity_id, name: typeof name === 'string' ? name : undefined } });
+      navigation.navigate('LeadDetail', {
+        lead: { id: row.entity_id, name: typeof name === 'string' ? name : undefined },
+      });
     }
   }
 
@@ -193,7 +107,7 @@ export default function ActivityScreen({ navigation }: any) {
             )
           }
           renderItem={({ item }) => {
-            const d = describe(item);
+            const d = describeActivity(item);
             const tappable = item.entity_type === 'lead' && !!item.entity_id;
             return (
               <TouchableOpacity

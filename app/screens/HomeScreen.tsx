@@ -5,6 +5,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../../lib/AuthContext';
 import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
+import { describeActivity, relativeTime } from '../../lib/activity';
 import TagsManager from '../components/TagsManager';
 import QuickCaptureModal from '../components/QuickCaptureModal';
 import CampaignsPicker from '../components/CampaignsPicker';
@@ -33,6 +34,11 @@ export default function HomeScreen({ navigation }: any) {
   // name/company/stage/created_at) and tap straight through to the detail screen.
   const [recentLeads, setRecentLeads] = useState<any[]>([]);
   const [recentLoaded, setRecentLoaded] = useState(false);
+  // The three newest things that happened in this workspace, from the same feed the Activity
+  // screen reads (GET /dashboard/activity, proved live 2026-12-10). Home used to show only
+  // captures, so a stage move or a published card page was invisible unless the rep opened it.
+  const [recentActivity, setRecentActivity] = useState<http.ActivityRow[]>([]);
+  const [activityLoaded, setActivityLoaded] = useState(false);
 
   // Check for offline leads and try to sync
   useEffect(() => {
@@ -52,6 +58,7 @@ export default function HomeScreen({ navigation }: any) {
     useCallback(() => {
       refreshStats();
       refreshRecent();
+      refreshActivity();
       checkPendingLeads();
     }, [])
   );
@@ -90,6 +97,19 @@ export default function HomeScreen({ navigation }: any) {
       // silent
     } finally {
       setRecentLoaded(true);
+    }
+  }, []);
+
+  // The newest three activity rows. A failed read leaves whatever is already painted; it never
+  // claims the workspace has been quiet.
+  const refreshActivity = useCallback(async () => {
+    try {
+      const rows = await http.getActivityLog();
+      if (Array.isArray(rows)) setRecentActivity(rows.slice(0, 3));
+    } catch {
+      // silent
+    } finally {
+      setActivityLoaded(true);
     }
   }, []);
 
@@ -140,6 +160,7 @@ export default function HomeScreen({ navigation }: any) {
   async function handleQuickCaptured() {
     refreshStats();
     refreshRecent();
+    refreshActivity();
     checkPendingLeads();
   }
 
@@ -327,6 +348,41 @@ export default function HomeScreen({ navigation }: any) {
                   {!!sub && (
                     <Text style={[styles.recentSub, { color: colors.textMuted }]} numberOfLines={1}>{sub}</Text>
                   )}
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+              </TouchableOpacity>
+            );
+          })}
+
+      <View style={styles.recentHeader}>
+        <Text style={[styles.sectionTitle, { color: colors.text, marginBottom: 0 }]}>Recent Activity</Text>
+        <TouchableOpacity onPress={() => navigation.navigate('Activity')}>
+          <Text style={[styles.recentSeeAll, { color: colors.primary }]}>See all</Text>
+        </TouchableOpacity>
+      </View>
+
+      {recentActivity.length === 0
+        ? activityLoaded && (
+            <Text style={[styles.recentEmpty, { color: colors.textMuted }]}>
+              Nothing has happened yet — captures and stage moves will show here.
+            </Text>
+          )
+        : recentActivity.map((row: http.ActivityRow) => {
+            const d = describeActivity(row);
+            return (
+              <TouchableOpacity
+                key={row.id}
+                style={[styles.recentRow, { backgroundColor: colors.surface }]}
+                onPress={() => navigation.navigate('Activity')}
+              >
+                <View style={[styles.recentAvatar, { backgroundColor: colors.primary + '20' }]}>
+                  <Ionicons name={d.icon} size={18} color={colors.primary} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.recentName, { color: colors.text }]} numberOfLines={1}>{d.title}</Text>
+                  <Text style={[styles.recentSub, { color: colors.textMuted }]} numberOfLines={1}>
+                    {[d.sub, relativeTime(row.created_at)].filter(Boolean).join(' · ')}
+                  </Text>
                 </View>
                 <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
               </TouchableOpacity>
