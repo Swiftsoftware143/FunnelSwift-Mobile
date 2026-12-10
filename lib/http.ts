@@ -451,19 +451,47 @@ export function absoluteMediaUrl(path?: string | null): string | null {
 }
 
 /**
+ * Normalise a picked picture for upload (added 2026-12-10, mobile 1.0.66).
+ *
+ * The camera/gallery hands us whatever the device produced: a 12-megapixel photo at the picker's
+ * quality is routinely several megabytes, and the avatar route caps the body at 2 MB — a larger
+ * one is refused at the edge with HTTP 413 before any handler runs (measured live 2026-12-10:
+ * a 5.2 MB phone JPEG answered 413; the same photo at 1024 px answered 200 and read back as
+ * image/jpeg). So every avatar is re-encoded to a 1024-px JPEG before it is sent: inside the cap,
+ * and a HEIC/PNG/WebP pick becomes the JPEG the server's magic-byte sniff accepts.
+ * Falls back to the original file if the on-device re-encode fails, rather than doing nothing.
+ */
+export async function normalizeAvatarImage(uri: string): Promise<string> {
+  try {
+    const out = await ImageManipulator.manipulateAsync(
+      uri,
+      [{ resize: { width: 1024 } }],
+      { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG }
+    );
+    if (out?.uri) return out.uri;
+  } catch {
+    // fall through to the original file
+  }
+  return uri;
+}
+
+/**
  * Upload the caller's own profile picture.
  *
  * Deliberately NOT routed through `request()`: that helper pins
  * `Content-Type: application/json`, and a multipart body must let fetch set the boundary itself.
  * The backend takes the first multipart part that carries a filename (2 MB cap, PNG/JPEG/GIF/WebP
- * sniffed from the bytes) and answers `{ status, avatar_url }`.
+ * sniffed from the bytes) and answers `{ status, avatar_url }`. Because that cap is smaller than a
+ * camera photo, the pick is normalised to a 1024-px JPEG first (see normalizeAvatarImage).
  */
 export async function uploadAvatar(uri: string, mimeType = 'image/jpeg'): Promise<{ status?: string; avatar_url: string }> {
   const token = await getToken();
+  // Shrink and re-encode BEFORE the body is built: the cap is on the bytes we send.
+  const preparedUri = await normalizeAvatarImage(uri);
   const form = new FormData();
   // RN's FormData turns this object into a real file part; `name` must be present or the server
   // skips the part (it only accepts a part that carries a filename).
-  form.append('file', { uri, name: 'avatar.jpg', type: mimeType } as any);
+  form.append('file', { uri: preparedUri, name: 'avatar-1024.jpg', type: 'image/jpeg' } as any);
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 60000);
