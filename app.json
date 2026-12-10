@@ -35,7 +35,7 @@
         "backgroundColor": "#0f1117"
       },
       "package": "com.ggc.funnelswift",
-      "versionCode": 41,
+      "versionCode": 42,
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.ACCESS_COARSE_LOCATION",
