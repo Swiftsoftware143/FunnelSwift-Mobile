@@ -14,7 +14,7 @@ import {
   PanResponder,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useRoute } from '@react-navigation/native';
 import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
 import * as bulk from '../../lib/bulkSelect';
@@ -80,6 +80,18 @@ export default function LeadsScreen({ navigation }: any) {
   // for a "anna" typed after it.
   const requestSeq = useRef(0);
   const { colors } = useTheme();
+
+  // A tap on the Home "Pipeline" strip arrives here as a route param (2026-12-10). It is the same
+  // question the stage chips ask, so it just sets the filter — the existing effect below notices
+  // the changed question and asks page 1 again. Keyed on the tap's own stamp (`at`), so tapping the
+  // same column twice re-applies it even when the filter was changed in between.
+  const route = useRoute<any>();
+  const stageParam = typeof route?.params?.stage === 'string' ? route.params.stage : '';
+  useEffect(() => {
+    if (!stageParam) return;
+    setActiveFilter(stageParam);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route?.params?.at]);
 
   // ── Select mode (2026-12-10) ──
   // The phone can now clear several leads at once through the workspace-scoped bulk door

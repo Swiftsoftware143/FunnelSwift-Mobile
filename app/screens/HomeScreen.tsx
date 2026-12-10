@@ -6,6 +6,8 @@ import { useAuth } from '../../lib/AuthContext';
 import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
 import { describeActivity, relativeTime } from '../../lib/activity';
+import { DEFAULT_LEAD_STAGES, leadStagesFrom } from '../../lib/leadStages';
+import { pipelineRows, type PipelineRow } from '../../lib/pipelineGlance';
 import TagsManager from '../components/TagsManager';
 import QuickCaptureModal from '../components/QuickCaptureModal';
 import CampaignsPicker from '../components/CampaignsPicker';
@@ -39,6 +41,14 @@ export default function HomeScreen({ navigation }: any) {
   // captures, so a stage move or a published card page was invisible unless the rep opened it.
   const [recentActivity, setRecentActivity] = useState<http.ActivityRow[]>([]);
   const [activityLoaded, setActivityLoaded] = useState(false);
+  // The pipeline at a glance (2026-12-10): `GET /dashboard/stats` already answered
+  // `leads_by_stage`, but Home read only the three totals, so a rep in the field could see
+  // "12 today" and nothing about where those twelve sit. Ordered by the WORKSPACE's own stage
+  // list (lib/pipelineGlance.ts keeps the rule pure), and empty until a read succeeds.
+  const [pipeline, setPipeline] = useState<{ rows: PipelineRow[]; more: number }>({
+    rows: [],
+    more: 0,
+  });
 
   // Check for offline leads and try to sync
   useEffect(() => {
@@ -80,6 +90,17 @@ export default function HomeScreen({ navigation }: any) {
         // OR broken — it just leaves the last answer in place.
         const failed = Number(data.crm_sync_failed || 0);
         setCrmFailed(failed > 0 ? { count: failed, reason: data.crm_sync_failed_reason || null } : null);
+        // Pipeline strip: the same stats answer carries the counts; the workspace's own stage
+        // ORDER comes from /settings. A settings failure falls back to the defaults rather than
+        // hiding the strip — the numbers are still true, only the column order is generic.
+        let stages = DEFAULT_LEAD_STAGES;
+        try {
+          const settingsMap = await http.getSettings();
+          stages = leadStagesFrom(settingsMap);
+        } catch {
+          // keep the defaults
+        }
+        setPipeline(pipelineRows(data.leads_by_stage, stages));
       }
     } catch {
       // silent
@@ -269,6 +290,37 @@ export default function HomeScreen({ navigation }: any) {
         </View>
       </View>
 
+      {/* The pipeline at a glance. Counts come from the stats answer already in hand; each chip
+          opens the Leads tab filtered to that stage. `No stage` is informational only — the server
+          stores a NULL stage, which `GET /leads?stage=` cannot match, so tapping it would promise
+          rows and show an empty list (see lib/pipelineGlance.ts). */}
+      {pipeline.rows.length > 0 && (
+        <View style={styles.pipelineBlock}>
+          <View style={styles.pipelineHead}>
+            <Text style={[styles.sectionTitle, { color: colors.text, marginBottom: 0 }]}>Pipeline</Text>
+            {pipeline.more > 0 && (
+              <Text style={[styles.pipelineMore, { color: colors.textMuted }]}>+{pipeline.more} more</Text>
+            )}
+          </View>
+          <View style={styles.pipelineRow}>
+            {pipeline.rows.map(r => (
+              <TouchableOpacity
+                key={r.stage}
+                disabled={!r.filterable}
+                onPress={() => navigation.navigate('Leads', { stage: r.stage, at: Date.now() })}
+                accessibilityRole={r.filterable ? 'button' : undefined}
+                accessibilityLabel={`${r.count} leads at ${r.label}`}
+                style={[styles.pipelineChip, { backgroundColor: colors.surface }]}
+              >
+                <Text style={[styles.pipelineCount, { color: colors.primary }]}>{r.count}</Text>
+                <Text style={[styles.pipelineLabel, { color: colors.textMuted }]} numberOfLines={1}>
+                  {r.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+      )}
       {/* Captures CoreSwift refused. A lead the CRM never accepted is invisible to everyone
           downstream, so the rep sees the number and the refusal's own sentence. */}
       {crmFailed && (
@@ -520,6 +572,13 @@ const styles = StyleSheet.create({
   greeting: { fontSize: 26, fontWeight: 'bold' },
   subtitle: { fontSize: 15, marginTop: 4 },
   statsContainer: { flexDirection: 'row', gap: 12, marginBottom: 24 },
+  pipelineBlock: { marginBottom: 24 },
+  pipelineHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  pipelineMore: { fontSize: 12 },
+  pipelineRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  pipelineChip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, minWidth: 76, alignItems: 'center' },
+  pipelineCount: { fontSize: 17, fontWeight: '700' },
+  pipelineLabel: { fontSize: 11, marginTop: 2 },
   syncNotice: {
     flexDirection: 'row',
     alignItems: 'flex-start',
