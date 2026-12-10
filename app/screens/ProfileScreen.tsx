@@ -109,6 +109,14 @@ export default function ProfileScreen({ navigation }: any) {
       onPress: () => navigation.navigate('Upgrade'),
     },
     {
+      // The team surface (2026-12-09): invite, change level, remove, re-send login details. The
+      // server has served these routes since 2026-10-31; the phone could only hand a lead to a
+      // teammate it had no way to add.
+      icon: 'people' as const,
+      title: 'Team',
+      onPress: () => navigation.navigate('Team'),
+    },
+    {
       icon: 'notifications' as const,
       title: 'Notifications',
       onPress: () => setShowNotifications(true),

@@ -753,3 +753,66 @@ export async function closeAccount(password: string, confirm: string) {
     body: JSON.stringify({ password, confirm }),
   });
 }
+
+// ── Team (2026-12-09) ───────────────────────────────────────────────────────────────────────────
+//
+// The phone listed teammates only, so a workspace could hand a lead to somebody it could not add.
+// These four calls are the customer doors FunnelSwift already serves (`src/handlers/team_handler.rs`
+// + `GET /api/v1/team/members`). They are customer routes: the server decides authority
+// (workspace creator, company_admin or the platform operator) and answers its own refusal sentence,
+// which the screen shows verbatim rather than re-wording.
+
+export type TeamMember = { id: string; name: string; email: string; role: string; is_owner?: boolean };
+export type TeamSeats = { used?: number | null; limit?: number | null; best_limit?: number | null };
+export type TeamRoster = { members?: TeamMember[]; you?: string; seats?: TeamSeats | null };
+
+/** `GET /team/members` -> { members, you, seats }. Never cached: authority can change elsewhere. */
+export function getTeamRoster() {
+  return request<TeamRoster>('/team/members');
+}
+
+export type InviteAnswer = {
+  id?: string;
+  email?: string;
+  name?: string;
+  role?: string;
+  credentials_emailed?: boolean;
+  withheld?: boolean;
+  handover_password?: string | null;
+  detail?: string;
+};
+
+/**
+ * `POST /team/invite` { name?, email, role? }.
+ *
+ * The server mints the password and mails it. When the mail cannot go out it answers with
+ * `credentials_emailed: false` and a `handover_password`, so the screen can hand the login over
+ * instead of promising an email nobody will receive.
+ */
+export function inviteTeammate(input: { name?: string; email: string; role?: string }) {
+  return request<InviteAnswer>('/team/invite', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+/** `PATCH /team/members/:id` { role } — customer roles only (admin is a platform role). */
+export function updateTeammateRole(id: string, role: string) {
+  return request<{ updated?: boolean; unchanged?: boolean; role?: string; email?: string; seats?: TeamSeats }>(
+    `/team/members/${id}`,
+    { method: 'PATCH', body: JSON.stringify({ role }) },
+  );
+}
+
+/** `DELETE /team/members/:id` — revokes access (a deactivation; their leads keep their history). */
+export function removeTeammate(id: string) {
+  return request<{ removed?: boolean; email?: string; seats?: TeamSeats }>(
+    `/team/members/${id}`,
+    { method: 'DELETE' },
+  );
+}
+
+/** `POST /team/members/:id/reissue` — mail the login details again, or hand the password back. */
+export function reissueTeammateCredentials(id: string) {
+  return request<InviteAnswer & { reissued?: boolean }>(`/team/members/${id}/reissue`, { method: 'POST' });
+}
