@@ -18,6 +18,8 @@ import { useFocusEffect, useRoute } from '@react-navigation/native';
 import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
 import * as bulk from '../../lib/bulkSelect';
+import * as bulkAct from '../../lib/bulkAct';
+import BulkActionSheet from '../components/BulkActionSheet';
 import { DEFAULT_LEAD_STAGES, leadStagesFrom, stageLabel } from '../../lib/leadStages';
 import {
   filterChanged,
@@ -100,6 +102,17 @@ export default function LeadsScreen({ navigation }: any) {
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [deleting, setDeleting] = useState(false);
+
+  // ── What else a pick can do (2026-12-10) ──
+  // Delete was the only bulk action the phone had. A pick after an event wants the two things a
+  // rep actually does next: move them all through the pipeline, and stamp them all with a tag.
+  // Both are per-lead doors on the server (`POST /leads/:id/stage`, `POST /leads/:id/tags`), so the
+  // screen asks the sheet which answer to use and then calls the real door once per picked id.
+  const [bulkSheet, setBulkSheet] = useState<'stage' | 'tag' | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [tagCatalogue, setTagCatalogue] = useState<Array<{ name: string; group?: string }>>([]);
+  const [tagCatalogueNote, setTagCatalogueNote] = useState<string | null>(null);
 
   // Typing must not fire one request per keystroke.
   useEffect(() => {
@@ -248,6 +261,90 @@ export default function LeadsScreen({ navigation }: any) {
       );
     } finally {
       setDeleting(false);
+    }
+  }
+
+  // ── Bulk stage / bulk tag ──
+  const pickedIds = bulkAct.pickIds(selectedIds);
+
+  function openBulkSheet(which: 'stage' | 'tag') {
+    if (pickedIds.length === 0 || bulkBusy) return;
+    setChosen([]);
+    setBulkSheet(which);
+    if (which === 'tag') void loadTagCatalogue();
+  }
+
+  /** The workspace's own tags (GET /tags), with a sentence when there are none or the read failed. */
+  async function loadTagCatalogue() {
+    setTagCatalogueNote(null);
+    try {
+      const rows = await http.getTags();
+      const list = (Array.isArray(rows) ? rows : [])
+        .map((t: any) => ({
+          name: String(t?.name ?? '').trim(),
+          group: t?.group ? String(t.group) : undefined,
+        }))
+        .filter(t => t.name.length > 0);
+      setTagCatalogue(list);
+      if (list.length === 0) {
+        setTagCatalogueNote(
+          'This workspace has no tags yet. Create one on a lead or in the web console, then come back.',
+        );
+      }
+    } catch {
+      setTagCatalogue([]);
+      setTagCatalogueNote('We could not load your tags just now. Close this and try again.');
+    }
+  }
+
+  /**
+   * Move every picked lead to one stage through the stage door.
+   *
+   * The door is per lead, so this is one call per pick at a bounded width, and the outcome is
+   * counted from the answers (lib/bulkAct.ts): a partial run says both numbers and quotes the
+   * server's own refusal. Nothing is claimed from an assumption.
+   */
+  async function applyBulkStage() {
+    const stage = chosen[0];
+    if (!stage || bulkBusy) return;
+    const ids = bulkAct.pickIds(selectedIds);
+    setBulkBusy(true);
+    try {
+      const settled = await bulkAct.runLimited(ids, 4, id => http.updateLeadStage(id, stage));
+      const result = bulkAct.outcome(bulkAct.toItemResults(settled), `moved to ${stageLabel(stage)}`);
+      setBulkSheet(null);
+      setChosen([]);
+      Alert.alert(result.title, result.sentence);
+      if (result.changed > 0) {
+        // The moved leads may no longer match the stage chip that is active, so page 1 is re-asked
+        // rather than patched locally.
+        exitSelectMode();
+        await loadPage(1, true);
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  /** Put the chosen tag names on every picked lead through the tag door (rules + provisioning). */
+  async function applyBulkTags() {
+    if (chosen.length === 0 || bulkBusy) return;
+    const ids = bulkAct.pickIds(selectedIds);
+    const names = [...chosen];
+    setBulkBusy(true);
+    try {
+      const settled = await bulkAct.runLimited(ids, 4, id => http.addLeadTags(id, names));
+      const done = names.length === 1 ? `tagged ${names[0]}` : `tagged ${names.join(', ')}`;
+      const result = bulkAct.outcome(bulkAct.toItemResults(settled), done);
+      setBulkSheet(null);
+      setChosen([]);
+      Alert.alert(result.title, result.sentence);
+      if (result.changed > 0) {
+        exitSelectMode();
+        await loadPage(1, true);
+      }
+    } finally {
+      setBulkBusy(false);
     }
   }
 
@@ -460,6 +557,30 @@ export default function LeadsScreen({ navigation }: any) {
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
+            onPress={() => openBulkSheet('stage')}
+            disabled={selectedIds.length === 0 || bulkBusy}
+            style={[
+              styles.selectActionBtn,
+              { borderColor: colors.border, opacity: selectedIds.length === 0 || bulkBusy ? 0.45 : 1 },
+            ]}
+            accessibilityLabel="Move the selected leads to a stage"
+            hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+          >
+            <Ionicons name="git-branch-outline" size={17} color={colors.primary} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => openBulkSheet('tag')}
+            disabled={selectedIds.length === 0 || bulkBusy}
+            style={[
+              styles.selectActionBtn,
+              { borderColor: colors.border, opacity: selectedIds.length === 0 || bulkBusy ? 0.45 : 1 },
+            ]}
+            accessibilityLabel="Tag the selected leads"
+            hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+          >
+            <Ionicons name="pricetag-outline" size={17} color={colors.primary} />
+          </TouchableOpacity>
+          <TouchableOpacity
             onPress={deleteSelected}
             disabled={selectedIds.length === 0 || deleting}
             style={[
@@ -545,7 +666,7 @@ export default function LeadsScreen({ navigation }: any) {
               </Text>
               {!selectMode && total > 1 && (
                 <Text style={[styles.selectHint, { color: colors.textMuted }]}>
-                  Long-press a lead to select several and delete them together.
+                  Long-press a lead to select several — then move them to a stage, tag them, or delete them together.
                 </Text>
               )}
             </View>
@@ -578,6 +699,41 @@ export default function LeadsScreen({ navigation }: any) {
           </View>
         }
       />
+
+      <BulkActionSheet
+        visible={bulkSheet !== null}
+        title={bulkSheet === 'tag' ? 'Tag the selected leads' : 'Move the selected leads'}
+        subtitle={
+          bulkSheet === 'tag'
+            ? 'The tag is added to every lead you picked. Tag rules and connected apps run for each one.'
+            : 'Every lead you picked moves to this stage, and the move is recorded in the workspace history.'
+        }
+        options={
+          bulkSheet === 'tag'
+            ? tagCatalogue.map(t => ({ key: t.name, label: t.name, hint: t.group }))
+            : stages.map(s => ({ key: s, label: stageLabel(s) }))
+        }
+        multi={bulkSheet === 'tag'}
+        selected={chosen}
+        onToggle={key =>
+          setChosen(prev =>
+            bulkSheet === 'tag'
+              ? prev.includes(key)
+                ? prev.filter(k => k !== key)
+                : [...prev, key]
+              : [key],
+          )
+        }
+        onApply={bulkSheet === 'tag' ? applyBulkTags : applyBulkStage}
+        applyLabel={bulkAct.applyLabel(pickedIds.length, bulkSheet === 'tag' ? 'Tag' : 'Move')}
+        busy={bulkBusy}
+        emptyNote={bulkSheet === 'tag' ? tagCatalogueNote || undefined : undefined}
+        onClose={() => {
+          if (bulkBusy) return;
+          setBulkSheet(null);
+          setChosen([]);
+        }}
+      />
     </View>
   );
 }
@@ -599,6 +755,14 @@ const styles = StyleSheet.create({
   selectCount: { flex: 1, fontSize: 14, fontWeight: '600' },
   selectAllBtn: { paddingHorizontal: 6, paddingVertical: 4 },
   selectAllText: { fontSize: 13, fontWeight: '600' },
+  selectActionBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
   selectDeleteBtn: {
     flexDirection: 'row',
     alignItems: 'center',

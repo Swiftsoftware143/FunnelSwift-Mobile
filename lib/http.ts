@@ -321,6 +321,26 @@ export function updateLeadStage(id: string, stage: string) {
   });
 }
 
+/**
+ * Put tags on a lead through the TAG door — `POST /api/v1/leads/:id/tags { tags: [names] }`.
+ *
+ * This route takes tag NAMES (not ids) and is the one that runs `apply_lead_tags`: the tag RULES,
+ * the tag->free-account provisioning, affiliate attribution and the cross-app sync
+ * (`src/handlers/lead_handler.rs::assign_lead_tags`). It also refuses a body that names nothing
+ * instead of answering "Tags updated" while changing nothing, so a caller always learns the truth.
+ *
+ * A field update (`PUT /leads/:id`) carries names into the column without running any of that, so
+ * anything whose whole point is the tag event — a bulk tag after an event, which is how a rep
+ * stamps a whole import — must come through here.
+ */
+export function addLeadTags(id: string, names: string[]) {
+  const tags = (Array.isArray(names) ? names : []).map(n => String(n)).filter(t => t.trim().length > 0);
+  return request<{ message: string; tags?: string[]; rules_applied?: number }>(`/leads/${id}/tags`, {
+    method: 'POST',
+    body: JSON.stringify({ tags }),
+  });
+}
+
 // OCR — parse business card image (base64)
 export function ocrParseCard(imageBase64: string) {
   return request<any>('/ocr/parse-card', {
