@@ -17,6 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../../lib/ThemeContext';
 import * as http from '../../lib/http';
+import * as bulk from '../../lib/bulkSelect';
 import { DEFAULT_LEAD_STAGES, leadStagesFrom, stageLabel } from '../../lib/leadStages';
 import {
   filterChanged,
@@ -80,6 +81,14 @@ export default function LeadsScreen({ navigation }: any) {
   const requestSeq = useRef(0);
   const { colors } = useTheme();
 
+  // ── Select mode (2026-12-10) ──
+  // The phone can now clear several leads at once through the workspace-scoped bulk door
+  // (POST /api/v1/bulk/leads). The pick is a set of IDS, not rows: this list is paginated and
+  // re-asked on focus, so "row 3" names a different lead a second later (lib/bulkSelect.ts).
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [deleting, setDeleting] = useState(false);
+
   // Typing must not fire one request per keystroke.
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 350);
@@ -122,6 +131,10 @@ export default function LeadsScreen({ navigation }: any) {
     const next = filterOf(debouncedSearch, activeFilter);
     if (!filterChanged(appliedFilter.current, next)) return;
     appliedFilter.current = next;
+    // A new question means a new page of rows; a pick made on the previous question is not a
+    // pick here, so the selection (and the mode that shows it) goes with the old question.
+    setSelectedIds([]);
+    setSelectMode(false);
     loadPage(1, true);
   }, [debouncedSearch, activeFilter, loadPage]);
 
@@ -151,6 +164,8 @@ export default function LeadsScreen({ navigation }: any) {
 
   async function onRefresh() {
     setRefreshing(true);
+    // A refreshed page is a fresh answer; a pick made against the old one is not carried over.
+    exitSelectMode();
     await loadPage(1, true);
   }
 
@@ -158,6 +173,70 @@ export default function LeadsScreen({ navigation }: any) {
     if (loading || loadingMore || refreshing) return;
     if (leads.length >= total) return;
     loadPage(currentPage.current + 1, false);
+  }
+
+  function exitSelectMode() {
+    setSelectMode(false);
+    setSelectedIds([]);
+  }
+
+  function togglePick(id: string) {
+    if (!id) return;
+    setSelectedIds(prev => bulk.toggleSelected(prev, id));
+  }
+
+  function startSelectMode(id: string) {
+    setSelectMode(true);
+    setSelectedIds(prev => (bulk.isSelected(prev, id) ? prev : [...prev, id]));
+  }
+
+  /**
+   * Delete every picked lead through the workspace-scoped bulk door.
+   *
+   * The confirmation names the count because deletion is permanent. The outcome is the SERVER's
+   * own `deleted` count (lib/bulkSelect.ts): a partial answer says both numbers and refreshes the
+   * list, and a refusal claims nothing. No optimistic removal before the answer arrives.
+   */
+  async function deleteSelected() {
+    const ids = [...selectedIds];
+    if (ids.length === 0 || deleting) return;
+    const prompt = bulk.deletePrompt(ids.length);
+    const confirmed = await new Promise<boolean>(resolve => {
+      Alert.alert(
+        prompt.title,
+        prompt.message,
+        [
+          { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+          { text: 'Delete', style: 'destructive', onPress: () => resolve(true) },
+        ],
+        { cancelable: true, onDismiss: () => resolve(false) },
+      );
+    });
+    if (!confirmed) return;
+
+    setDeleting(true);
+    try {
+      const answer = await http.bulkDeleteLeads(ids);
+      const outcome = bulk.deleteOutcome(ids.length, answer);
+      if (outcome.deleted !== null && outcome.deleted > 0) {
+        const gone = new Set(ids);
+        setLeads(prev => prev.filter(l => !gone.has(l.id)));
+        setTotal(t => Math.max(0, t - (outcome.deleted as number)));
+        exitSelectMode();
+      }
+      Alert.alert(outcome.complete ? 'Deleted' : 'Not everything was deleted', outcome.sentence);
+      // The list is a live view of the CRM: re-ask page 1 when the server says the store is not
+      // exactly what we painted (a partial delete, or an unconfirmed one).
+      if (!outcome.complete) await loadPage(1, true);
+    } catch (err: any) {
+      // Nothing is claimed: a refusal leaves the rows and the pick exactly as they were.
+      Alert.alert(
+        'Could not delete',
+        err?.message || 'The server refused the delete. Nothing was removed.',
+      );
+    } finally {
+      setDeleting(false);
+    }
   }
 
   // ── Swipeable Lead Card ──
@@ -205,6 +284,7 @@ export default function LeadsScreen({ navigation }: any) {
     const tags: string[] = lead.tags ? (Array.isArray(lead.tags) ? lead.tags : []) : [];
     const displayName = lead.name || lead.email || 'Unknown';
     const stage = lead.stage || lead.status || 'New';
+    const selected = bulk.isSelected(selectedIds, lead.id);
 
     const actionButtons: React.ReactNode[] = [];
     if (lead.phone) {
@@ -258,15 +338,30 @@ export default function LeadsScreen({ navigation }: any) {
           style={[
             styles.leadCard,
             { backgroundColor: colors.surface, transform: [{ translateX }] },
+            selected && { borderWidth: 1.5, borderColor: colors.primary },
           ]}
           onLayout={(e) => { cardHeight.current = e.nativeEvent.layout.height; }}
-          {...panResponder.panHandlers}
+          {...(selectMode ? {} : panResponder.panHandlers)}
         >
           <TouchableOpacity
             activeOpacity={0.7}
-            onPress={() => navigation.navigate('LeadDetail', { lead })}
+            onPress={() =>
+              selectMode ? togglePick(lead.id) : navigation.navigate('LeadDetail', { lead })
+            }
+            onLongPress={() =>
+              selectMode ? togglePick(lead.id) : startSelectMode(lead.id)
+            }
+            delayLongPress={350}
           >
             <View style={styles.leadHeader}>
+              {selectMode && (
+                <Ionicons
+                  name={selected ? 'checkmark-circle' : 'ellipse-outline'}
+                  size={22}
+                  color={selected ? colors.primary : colors.textMuted}
+                  style={styles.selectCheck}
+                />
+              )}
               <View style={styles.leadInfo}>
                 <Text style={[styles.leadName, { color: colors.text }]}>{displayName}</Text>
                 {lead.company && (
@@ -330,6 +425,51 @@ export default function LeadsScreen({ navigation }: any) {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
+      {selectMode && (
+        <View
+          style={[
+            styles.selectBar,
+            { backgroundColor: colors.surface, borderBottomColor: colors.border },
+          ]}
+        >
+          <TouchableOpacity onPress={exitSelectMode} style={styles.selectClose} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <Ionicons name="close" size={22} color={colors.text} />
+          </TouchableOpacity>
+          <Text style={[styles.selectCount, { color: colors.text }]}>
+            {bulk.selectionLabel(selectedIds.length)}
+          </Text>
+          <TouchableOpacity
+            onPress={() => setSelectedIds(prev => bulk.toggleAllOnPage(prev, bulk.pageIds(filteredLeads)))}
+            style={styles.selectAllBtn}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Text style={[styles.selectAllText, { color: colors.primary }]}>
+              {bulk.allOnPageSelected(selectedIds, bulk.pageIds(filteredLeads)) ? 'Clear page' : 'Select all'}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={deleteSelected}
+            disabled={selectedIds.length === 0 || deleting}
+            style={[
+              styles.selectDeleteBtn,
+              { opacity: selectedIds.length === 0 || deleting ? 0.45 : 1 },
+            ]}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            {deleting ? (
+              <ActivityIndicator size="small" color="#fff" />
+            ) : (
+              <>
+                <Ionicons name="trash" size={16} color="#fff" />
+                <Text style={styles.selectDeleteText}>Delete</Text>
+              </>
+            )}
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {!selectMode && (
+      <>
       <View style={[styles.searchContainer, { backgroundColor: colors.surface }]}>
         <Ionicons name="search" size={18} color={colors.textMuted} />
         <TextInput
@@ -372,6 +512,8 @@ export default function LeadsScreen({ navigation }: any) {
           )}
         />
       </View>
+      </>
+      )}
 
       <FlatList
         data={filteredLeads}
@@ -383,11 +525,18 @@ export default function LeadsScreen({ navigation }: any) {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         ListHeaderComponent={
           total > 0 ? (
-            <Text style={[styles.countLine, { color: colors.textMuted }]}>
-              {leads.length < total
-                ? `Showing ${leads.length} of ${total} leads`
-                : `${total} lead${total === 1 ? '' : 's'}`}
-            </Text>
+            <View>
+              <Text style={[styles.countLine, { color: colors.textMuted }]}>
+                {leads.length < total
+                  ? `Showing ${leads.length} of ${total} leads`
+                  : `${total} lead${total === 1 ? '' : 's'}`}
+              </Text>
+              {!selectMode && total > 1 && (
+                <Text style={[styles.selectHint, { color: colors.textMuted }]}>
+                  Long-press a lead to select several and delete them together.
+                </Text>
+              )}
+            </View>
           ) : null
         }
         ListFooterComponent={
@@ -423,6 +572,32 @@ export default function LeadsScreen({ navigation }: any) {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  selectBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 16,
+    marginTop: 12,
+    paddingHorizontal: 10,
+    height: 44,
+    borderRadius: 10,
+    borderBottomWidth: 1,
+    gap: 8,
+  },
+  selectClose: { padding: 2 },
+  selectCount: { flex: 1, fontSize: 14, fontWeight: '600' },
+  selectAllBtn: { paddingHorizontal: 6, paddingVertical: 4 },
+  selectAllText: { fontSize: 13, fontWeight: '600' },
+  selectDeleteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#EF4444',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 8,
+    gap: 5,
+  },
+  selectDeleteText: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  selectCheck: { marginRight: 10, marginTop: 1 },
   swipeContainer: { marginBottom: 10, position: 'relative' },
   swipeTrack: {
     position: 'absolute', right: 0, left: 0, top: 0,
@@ -454,6 +629,7 @@ const styles = StyleSheet.create({
   },
   filterChipText: { fontSize: 13, fontWeight: '500' },
   countLine: { fontSize: 12, marginBottom: 8, paddingHorizontal: 2 },
+  selectHint: { fontSize: 11, marginBottom: 8, paddingHorizontal: 2 },
   footerLoading: { paddingVertical: 16, alignItems: 'center' },
   list: { padding: 16 },
   leadCard: { padding: 14, borderRadius: 12, marginBottom: 10 },

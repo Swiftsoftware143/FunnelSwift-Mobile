@@ -268,6 +268,21 @@ export function deleteLead(id: string) {
 }
 
 /**
+ * Delete several leads in one call — the workspace-scoped bulk door the console's bulk bar uses.
+ *
+ * `POST /api/v1/bulk/leads { ids: [...] }` answers `{ deleted, message }`, where `deleted` is the
+ * number of rows that actually went (each id is deleted only inside the caller's own tenant). The
+ * phone had no caller for that door until the Leads list grew its select mode (lib/bulkSelect.ts),
+ * so a rep clearing duplicates or badge-scan junk had to open each lead and delete it alone.
+ */
+export function bulkDeleteLeads(ids: string[]) {
+  return request<{ deleted: number; message?: string }>('/bulk/leads', {
+    method: 'POST',
+    body: JSON.stringify({ ids }),
+  });
+}
+
+/**
  * The people who can own a lead: GET /api/v1/team/members -> { members, seats, you }.
  * Active logins only, so the picker can never hand a lead to somebody who cannot sign in.
  */
