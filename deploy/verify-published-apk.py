@@ -212,6 +212,34 @@ check(f"local manifest versionName == {VERSION}", local_version == VERSION, f"ve
 listing = subprocess.run(["ls", "-t", "/opt/swift/nginx/www/funnelswift/"],
                          capture_output=True, text=True).stdout.split()
 cands = [p for p in listing if re.fullmatch(r"funnelswift-[0-9a-f]{8}\.apk", p)]
+
+# ── the sign-in fix (1.0.67): POST /auth/login must never carry the stored session token ─────────
+# A stale saved token made the login query run in an empty tenant scope and answered 401 for the
+# right password (David locked out of the phone app). `skipAuth` is the marker compiled into the
+# bundle (an object-literal key, so it is in the Hermes string table); the control is an earlier
+# mirror whose bundle does NOT have it — the pre-fix login that shipped to the phone.
+def bundle_bytes(path):
+    with zipfile.ZipFile(path) as z:
+        return z.read("assets/index.android.bundle")
+
+
+served_bundle = bundle_bytes(LIVE)
+check("served bundle carries the login fix (skipAuth)", b"skipAuth" in served_bundle,
+      f"bytes={len(served_bundle)}")
+check("served bundle carries the 429 wait contract (Retry-After)",
+      b"Retry-After" in served_bundle, "Retry-After literal present")
+login_control = None
+for c in cands:
+    p = "/opt/swift/nginx/www/funnelswift/" + c
+    if md5(p) != live_md5 and b"skipAuth" not in bundle_bytes(p):
+        login_control = p
+        break
+if login_control:
+    check("control: an earlier mirror bundle lacks skipAuth (pre-fix login)",
+          True, login_control.split("/")[-1])
+else:
+    print("SKIP login control arm: every compared mirror bundle already has skipAuth")
+
 control = None
 checked = []
 for c in cands:
