@@ -51,11 +51,59 @@ export async function removeToken(): Promise<void> {
   }
 }
 
+export type RequestOptions = RequestInit & {
+  /**
+   * Do NOT attach the stored session token. Every anonymous door (`/auth/login`, `/auth/signup`,
+   * forgot/reset password) must set this: the server scopes a request by whatever bearer it
+   * carries, so a stale saved token makes `/auth/login` run in an empty tenant scope and answer
+   * 401 even for the right password (measured 2026-12-16 — David locked out of the phone app).
+   */
+  skipAuth?: boolean;
+};
+
+export type ServerRefusal = { message: string; retryAfterSeconds: number | null };
+
+/**
+ * Read the server's own refusal sentence (string fields only — `error` may be a boolean on some
+ * fleet apps) and the pause it names. A 429 carries `retry_after_seconds` in the body AND a
+ * `Retry-After` header; both reach the screen so the customer knows how long the wait is.
+ */
+async function readRefusal(response: Response, fallback: string): Promise<ServerRefusal> {
+  let message = fallback;
+  let retryAfterSeconds: number | null = null;
+  try {
+    const body: any = await response.json();
+    if (body) {
+      const sentence =
+        (typeof body.error === 'string' && body.error.trim()) ||
+        (typeof body.message === 'string' && body.message.trim()) ||
+        '';
+      if (sentence) message = sentence;
+      const n = Number(body.retry_after_seconds);
+      if (Number.isFinite(n) && n > 0) retryAfterSeconds = n;
+    }
+  } catch {}
+  if (retryAfterSeconds === null) {
+    const h = Number(response.headers?.get?.('Retry-After'));
+    if (Number.isFinite(h) && h > 0) retryAfterSeconds = h;
+  }
+  if (response.status === 429 && retryAfterSeconds !== null && !/minute|retry|try again/i.test(message)) {
+    const minutes = Math.max(1, Math.ceil(retryAfterSeconds / 60));
+    message = `${message} Try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`;
+  }
+  return { message, retryAfterSeconds };
+}
+
 export async function request<T = any>(
   endpoint: string,
-  options: RequestInit = {},
+  options: RequestOptions = {},
 ): Promise<T> {
-  const token = await getToken();
+  const { skipAuth, ...init } = options;
+  const explicitHeaders = (init.headers as Record<string, string>) || {};
+  const hasExplicitAuth = Object.keys(explicitHeaders).some((k) => k.toLowerCase() === 'authorization');
+  // A public door never rides on a stored session. Suppressed here, not by the caller, so no
+  // anonymous call can ever forget it.
+  const token = skipAuth ? null : await getToken();
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
@@ -63,34 +111,35 @@ export async function request<T = any>(
   // An explicit Authorization wins over the stored session. `setInitialPassword` authenticates with
   // the signup token it was handed — a stale stored session must never silently replace it and run
   // the call as a different account.
-  Object.assign(headers, (options.headers as Record<string, string>) || {});
+  Object.assign(headers, explicitHeaders);
+  // Only a request that actually CARRIED the stored session can prove that session died.
+  const carriedStoredSession = !!token && !hasExplicitAuth;
 
   // 30s timeout to prevent hung connections
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 30000);
   try {
     const response = await fetch(`${API_BASE}${endpoint}`, {
-      ...options,
+      ...init,
       headers,
       signal: controller.signal,
     });
     clearTimeout(timeout);
 
     if (response.status === 401) {
-      await removeToken();
-      // Only a request that CARRIED a session proves the session died. A wrong password on the
-      // login route is also a 401 and must not be reported as an expired session.
-      if (token) notifySessionExpired();
-      throw new ApiError('Unauthorized', 401);
+      const refusal = await readRefusal(response, 'Unauthorized');
+      // A 401 at the sign-in door (or on a call that sent its own explicit bearer) is the server
+      // refusing that call. It must not drop a good stored session or announce an expiry.
+      if (carriedStoredSession) {
+        await removeToken();
+        notifySessionExpired();
+      }
+      throw new ApiError(refusal.message, 401, refusal.retryAfterSeconds);
     }
 
     if (!response.ok) {
-      let message = `Request failed (${response.status})`;
-      try {
-        const body = await response.json();
-        message = body.error || body.message || message;
-      } catch {}
-      throw new ApiError(message, response.status);
+      const refusal = await readRefusal(response, `Request failed (${response.status})`);
+      throw new ApiError(refusal.message, response.status, refusal.retryAfterSeconds);
     }
 
     if (response.status === 204) return {} as T;
@@ -103,10 +152,13 @@ export async function request<T = any>(
 
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  /** A 429's pause in seconds, when the server named one. */
+  retryAfterSeconds?: number;
+  constructor(message: string, status: number, retryAfterSeconds?: number | null) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    if (retryAfterSeconds) this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -115,6 +167,7 @@ export function login(email: string, password: string) {
   return request<{ token: string; user: any }>('/auth/login', {
     method: 'POST',
     body: JSON.stringify({ email, password }),
+    skipAuth: true,
   });
 }
 
@@ -146,6 +199,7 @@ export function register(email: string, name: string, tenantName?: string) {
       ...(tenantName && tenantName.trim() ? { tenant_name: tenantName.trim() } : {}),
       source: 'mobile',
     }),
+    skipAuth: true,
   });
 }
 
@@ -158,6 +212,7 @@ export function forgotPassword(email: string) {
   return request<{ message: string }>('/auth/forgot-password', {
     method: 'POST',
     body: JSON.stringify({ email }),
+    skipAuth: true,
   });
 }
 
@@ -167,6 +222,7 @@ export function resetPassword(token: string, password: string) {
     // The API expects `new_password`; sending `password` failed deserialisation with 422,
     // so "reset password" could never succeed from the app.
     body: JSON.stringify({ token, new_password: password }),
+    skipAuth: true,
   });
 }
 
