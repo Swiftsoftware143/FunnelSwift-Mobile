@@ -11,6 +11,7 @@ import { pipelineRows, type PipelineRow } from '../../lib/pipelineGlance';
 import TagsManager from '../components/TagsManager';
 import QuickCaptureModal from '../components/QuickCaptureModal';
 import CampaignsPicker from '../components/CampaignsPicker';
+import UpdateBanner from '../components/UpdateBanner';
 
 export default function HomeScreen({ navigation }: any) {
   const { user, isSuperAdmin } = useAuth();
@@ -274,6 +275,8 @@ export default function HomeScreen({ navigation }: any) {
           </TouchableOpacity>
         </View>
       </View>
+
+      <UpdateBanner />
 
       <View style={styles.statsContainer}>
         <View style={[styles.statCard, { backgroundColor: colors.surface }]}>

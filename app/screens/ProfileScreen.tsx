@@ -19,6 +19,7 @@ import AccountSettingsModal from '../components/AccountSettingsModal';
 import NotificationsModal from '../components/NotificationsModal';
 import PrivacySecurityModal from '../components/PrivacySecurityModal';
 import appJson from '../../app.json';
+import { DOWNLOAD_URL, useUpdate } from '../../lib/update';
 import { usageCard, type UsageRow } from '../../lib/usage';
 
 // The version this build actually is. It used to be the literal "v1.0.5" on this screen while the
@@ -108,6 +109,23 @@ export default function ProfileScreen({ navigation }: any) {
       ]
     );
   }
+
+  const updateCheck = useUpdate();
+  const handleCheckUpdate = useCallback(async () => {
+    const r = await updateCheck.check();
+    if (!r.ok) {
+      Alert.alert('Could not check', 'The update server could not be reached. Try again in a moment.');
+      return;
+    }
+    if (r.newer) {
+      Alert.alert('New version available', `Version ${r.newer.version} is out.`, [
+        { text: 'Later', style: 'cancel' },
+        { text: 'Get it', onPress: () => void Linking.openURL(DOWNLOAD_URL).catch(() => {}) },
+      ]);
+      return;
+    }
+    Alert.alert('Up to date', `You are on FunnelSwift Mobile ${APP_VERSION}.`);
+  }, [updateCheck]);
 
   const menuItems = [
     {
@@ -306,9 +324,16 @@ export default function ProfileScreen({ navigation }: any) {
         <Text style={[styles.signOutText, { color: colors.error }]}>Sign Out</Text>
       </TouchableOpacity>
 
-      <Text style={[styles.version, { color: colors.textMuted }]}>
-        FunnelSwift Mobile {APP_VERSION ? 'v' + APP_VERSION : ''}
-      </Text>
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel="Check for updates"
+        onPress={handleCheckUpdate}
+        style={{ paddingVertical: 6 }}
+      >
+        <Text style={[styles.version, { color: colors.textMuted }]}>
+          FunnelSwift Mobile {APP_VERSION ? 'v' + APP_VERSION : ''} · Check for updates
+        </Text>
+      </TouchableOpacity>
       </ScrollView>
 
       {/* Modals */}
