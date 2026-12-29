@@ -15,6 +15,7 @@ switches to http on an http page.
 """
 import hashlib
 import json
+import os
 import re
 import struct
 import subprocess
@@ -270,6 +271,36 @@ if aliases:
     # the stamp is optional, but if the page claims a build it must be THE served build
     check("page build stamp names the served bytes", stamp is None or stamp.group(1) == live_md5[:8],
           f"page={stamp.group(1) if stamp else '(none)'} served={live_md5[:8]}")
+
+# ── the in-app update notice (1.0.69): app/version.json is what lib/update.ts reads ───────────────
+# The banner only appears when this file names a NEWER version than the installed build, so a
+# publish that leaves it on the previous version ships a release NO phone can discover (measured
+# 2026-12-29: 1.0.69 published, served version.json still said 1.0.68 / the previous build hash).
+# scripts/sync-update-notice.py now writes it; this arm is the proof it happened.
+NOTICE_URL = "https://funnelswift.net/app/version.json"
+NOTICE_PAIRED = REPO_ROOT.replace("FunnelSwift-Mobile", "FunnelSwift") + "/www/app/version.json"
+NOTICE_LIVE = "/opt/swift/nginx/www/funnelswift/app/version.json"
+try:
+    notice_raw = urllib.request.urlopen(urllib.request.Request(
+        NOTICE_URL, headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/131.0.0.0",
+                             "Accept": "application/json"}), timeout=60).read().decode("utf-8", "ignore")
+    notice = json.loads(notice_raw)
+except Exception as exc:                                        # noqa: BLE001 - a missing notice is a fail
+    notice = {}
+    check("served update notice is readable JSON", False, str(exc))
+check("update notice names " + VERSION, str(notice.get("version")) == VERSION,
+      f"notice={notice.get('version')!r} app.json={VERSION!r}")
+check("update notice names the served build", str(notice.get("build")) == live_md5[:8],
+      f"notice={notice.get('build')!r} served={live_md5[:8]}")
+check("update notice size == served APK size", notice.get("bytes") == os.path.getsize(LIVE),
+      f"notice={notice.get('bytes')!r} served={os.path.getsize(LIVE)}")
+try:
+    twins_equal = (open(NOTICE_LIVE, "rb").read() == open(NOTICE_PAIRED, "rb").read())
+except OSError as exc:                                          # noqa: BLE001
+    twins_equal = False
+    check("update notice served twin is readable", False, str(exc))
+check("update notice is byte-identical in the served tree and the FunnelSwift repo", twins_equal,
+      NOTICE_PAIRED)
 
 print("\nRESULT %s (%d checks, %d failed)" % ("PASS" if not fails else "FAIL", total, len(fails)))
 sys.exit(1 if fails else 0)
