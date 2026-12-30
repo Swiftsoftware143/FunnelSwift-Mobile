@@ -15,12 +15,21 @@ const SOURCES: { source: CampaignSource; mark: string; name: string; sub: string
 
 type State = { status: 'loading' | 'error' | 'ready'; list?: CampaignList };
 
+/** A provider's list stays expanded while short; past this many campaigns it starts collapsed
+ *  so a workspace with lots of campaigns never fills the screen. */
+const EXPAND_LIMIT = 3;
+
 export function CampaignsView({ onBack, onOpen }: { onBack: () => void; onOpen: (c: Campaign) => void }) {
   const s = useStyles();
   const { colors: c } = useTheme();
   const [state, setState] = useState<Record<CampaignSource, State>>({ incentiveswift: { status: 'loading' }, respondr: { status: 'loading' } });
   const [pulling, setPulling] = useState(false);
+  const [toggled, setToggled] = useState<Partial<Record<CampaignSource, boolean>>>({});
   const alive = useRef(true);
+
+  // collapsed unless the user has opened it; long lists start collapsed (saves the screen).
+  const isOpen = (source: CampaignSource, count: number) => toggled[source] ?? count <= EXPAND_LIMIT;
+  const toggle = (source: CampaignSource, count: number) => setToggled(p => ({ ...p, [source]: !isOpen(source, count) }));
 
   const load = useCallback(async (source: CampaignSource, quiet?: boolean) => {
     if (!quiet) setState(p => ({ ...p, [source]: { status: 'loading' } }));
@@ -60,6 +69,13 @@ export function CampaignsView({ onBack, onOpen }: { onBack: () => void; onOpen: 
                 <Text style={s.sub}>{list?.respondrNumber ? `${x.sub} · ${list.respondrNumber}` : x.sub}</Text>
               </View>
               {status === 'ready' ? <Chip label={list!.connected ? 'Connected' : list!.needsReconnect ? 'Reconnect' : 'Not connected'} tone={list!.connected ? 'ok' : 'plain'} dot={list!.connected} /> : null}
+              {status === 'ready' && list!.connected && list!.campaigns.length ? (
+                <Pressable onPress={() => toggle(x.source, list!.campaigns.length)} hitSlop={10} accessibilityRole="button"
+                  accessibilityLabel={isOpen(x.source, list!.campaigns.length) ? `Hide ${x.name} campaigns` : `Show ${x.name} campaigns`}
+                  style={({ pressed }) => [s.chevronBtn, isOpen(x.source, list!.campaigns.length) && s.chevronOpen, pressed && s.pressed]}>
+                  <Icon name="chevron" size={18} color={c.t2} />
+                </Pressable>
+              ) : null}
             </View>
 
             {status === 'loading' ? <ActivityIndicator color={c.accent2} style={s.wait} accessibilityLabel={`Loading ${x.name}`} /> : null}
@@ -69,21 +85,30 @@ export function CampaignsView({ onBack, onOpen }: { onBack: () => void; onOpen: 
               <View style={s.note}><Text style={s.sub}>{`This workspace has no active ${x.name} campaigns yet. New ones show up here by themselves.`}</Text><Button kind="ghost" label="Check again" onPress={() => { void load(x.source); }} /></View>
             ) : null}
             {status === 'ready' && list!.connected && list!.campaigns.length ? (
-              <View style={s.list}>
-                {list!.campaigns.map((k, i) => (
-                  <View key={k.id} style={[s.item, i > 0 && s.itemLine]}>
-                    <View style={s.flex}>
-                      <Text style={s.itemTitle}>{k.name}</Text>
-                      <Text style={s.sub}>{k.keyword ? <Text style={s.kw}>{k.keyword}</Text> : null}{k.keyword && k.summary ? ' · ' : ''}{k.summary}</Text>
+              isOpen(x.source, list!.campaigns.length) ? (
+                <View style={s.list}>
+                  {list!.campaigns.map((k, i) => (
+                    <View key={k.id} style={[s.item, i > 0 && s.itemLine]}>
+                      <View style={s.flex}>
+                        <Text style={s.itemTitle}>{k.name}</Text>
+                        <Text style={s.sub}>{k.keyword ? <Text style={s.kw}>{k.keyword}</Text> : null}{k.keyword && k.summary ? ' · ' : ''}{k.summary}</Text>
+                      </View>
+                      <Pressable onPress={() => onOpen(k)} accessibilityRole="button" accessibilityLabel={`Text ${k.name}`} hitSlop={6} style={({ pressed }) => [s.text, pressed && s.pressed]}>
+                        <Icon name="message" size={15} color={c.onAccent} /><Text style={s.textLabel}>Text</Text>
+                      </Pressable>
                     </View>
-                    <Pressable onPress={() => onOpen(k)} accessibilityRole="button" accessibilityLabel={`Text ${k.name}`} hitSlop={6} style={({ pressed }) => [s.text, pressed && s.pressed]}>
-                      <Icon name="message" size={15} color={c.onAccent} /><Text style={s.textLabel}>Text</Text>
-                    </Pressable>
-                  </View>
-                ))}
-              </View>
+                  ))}
+                </View>
+              ) : (
+                <Pressable onPress={() => toggle(x.source, list!.campaigns.length)} accessibilityRole="button"
+                  accessibilityLabel={`Show ${list!.campaigns.length} ${x.name} campaigns`}
+                  style={({ pressed }) => [s.collapsedRow, pressed && s.pressed]}>
+                  <Text style={s.sub}>{`${list!.campaigns.length} campaigns`}</Text>
+                  <Text style={s.showAll}>Show all</Text>
+                </Pressable>
+              )
             ) : null}
-            {x.source === 'respondr' && status === 'ready' && list!.connected && list!.campaigns.length ? (
+            {x.source === 'respondr' && status === 'ready' && list!.connected && list!.campaigns.length && isOpen(x.source, list!.campaigns.length) ? (
               <Text style={s.how}>Your phone sends the keyword. The lead texts it back to your Respondr number, and that reply starts the campaign.</Text>
             ) : null}
 
@@ -132,6 +157,10 @@ const useStyles = makeStyles(c => ({
   text: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 38, paddingHorizontal: 14, borderRadius: 10, backgroundColor: c.accent },
   textLabel: { fontSize: 13, fontWeight: '700', color: c.onAccent },
   how: { fontSize: 12.5, lineHeight: 18, color: c.t2, marginTop: 4 },
+  chevronBtn: { padding: 4, marginLeft: -4 },
+  chevronOpen: { transform: [{ rotate: '90deg' }] },
+  collapsedRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: c.line, minHeight: 44 },
+  showAll: { fontSize: 13, fontWeight: '700', color: c.accent },
   invite: { marginTop: 14, padding: 16, borderRadius: 14, backgroundColor: c.accentTint, borderWidth: 1, borderStyle: 'dashed', borderColor: c.accentLine, gap: 8 },
   point: { flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
   pointText: { flex: 1, fontSize: 13.5, lineHeight: 19, color: c.t1 },
