@@ -242,7 +242,7 @@ export function CampaignSendView({ campaign, people: listed, note, initialLeadId
       onKnown={p => { pickOnly(p.id); showToast(`That number is already ${p.name}'s, so they're picked.`); }} />
   ) : null;
   if (!people.length) {
-    return <View style={[s.screen, s.pad]}>{header}<EmptyState icon="leads" title="No leads to text yet" body="Add someone with a phone number and their message is ready to send." action="Someone new" onAction={() => setAdding({ name: '' })} />{someoneNew}{toast}</View>;
+    return <View style={[s.screen, s.pad]}>{header}<EmptyState icon="leads" title="No leads to text yet" body="Add someone with a phone number and their message is ready to send." action="Add a person" onAction={() => setAdding({ name: '' })} />{someoneNew}{toast}</View>;
   }
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = people.filter(p => { const hay = `${p.name} ${p.company ?? ''} ${p.event ?? ''} ${p.keywords ?? ''}`.toLowerCase(); return words.every(w => hay.includes(w)); });
@@ -268,9 +268,9 @@ export function CampaignSendView({ campaign, people: listed, note, initialLeadId
       <FlatList
         style={s.list} data={shown} keyExtractor={p => p.id} keyboardShouldPersistTaps="handled" contentContainerStyle={s.listPad}
         ListHeaderComponent={
-          <Pressable onPress={() => setAdding({ name: !shown.length && /^[^\d@]+$/.test(query) ? query.trim() : '' })} accessibilityRole="button" accessibilityLabel="Someone new" style={({ pressed }) => [s.row, pressed && s.pressed]}>
+          <Pressable onPress={() => setAdding({ name: !shown.length && /^[^\d@]+$/.test(query) ? query.trim() : '' })} accessibilityRole="button" accessibilityLabel="Add a person" style={({ pressed }) => [s.row, pressed && s.pressed]}>
             <Icon name="plus" size={24} color={c.accent2} />
-            <View style={s.flex}><Text style={[s.name, { color: c.accent2 }]}>Someone new</Text><Text style={s.sub}>Save them as a lead and text them now</Text></View>
+            <View style={s.flex}><Text style={[s.name, { color: c.accent2 }]}>Add a person</Text><Text style={s.sub}>Save them as a lead and text them now</Text></View>
           </Pressable>
         }
         ListEmptyComponent={<View style={s.none}><Text style={s.sub}>{`No one matches "${query}".`}</Text><Button kind="ghost" label="Clear search" onPress={() => setQuery('')} /></View>}

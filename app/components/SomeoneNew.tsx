@@ -76,7 +76,7 @@ export function SomeoneNew({ initialName = '', people, onClose, onAdded, onKnown
         <Pressable style={s.scrim} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
         <View style={s.sheet}>
           <View style={s.head}>
-            <Text style={s.title} accessibilityRole="header">Someone new</Text>
+            <Text style={s.title} accessibilityRole="header">Add a person</Text>
             <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Cancel"><Icon name="close" size={24} color={c.t2} /></Pressable>
           </View>
           <Text style={s.sub}>They're saved as a lead and get their own message.</Text>
