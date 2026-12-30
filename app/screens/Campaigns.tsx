@@ -1,14 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { fetchCampaigns, type Campaign, type CampaignList, type CampaignSource } from '../../lib/campaigns';
 import { makeStyles, useTheme } from '../../lib/theme';
-import { openWebsite } from '../../lib/website';
+import { openLink, openWebsite, SIGN_UP_URL } from '../../lib/website';
 import { Icon } from '../components/Icon';
-import { Button, Card, Chip, ScreenTitle } from '../components/ui';
+import { Button, Card, Chip, LinkButton, ScreenTitle } from '../components/ui';
 
 const SOURCES: { source: CampaignSource; mark: string; name: string; sub: string; invite: string; points: string[] }[] = [
   { source: 'incentiveswift', mark: 'IS', name: 'IncentiveSwift', sub: 'Gift and reward offers',
-    invite: 'Give leads a reason to say yes', points: ['Text a lead a gift or reward link', 'Each lead gets their own link'] },
+    invite: 'Give leads a reason to say yes', points: ['Text a lead a gift or reward link', 'It goes out from your own phone number'] },
   { source: 'respondr', mark: 'MR', name: 'MissedCall Respondr', sub: 'Text-in campaigns',
     invite: 'Turn every lead into a text conversation', points: ['Text a lead one keyword to join your follow-up', 'Missed calls get a text back', 'Leads join by texting you first'] },
 ];
@@ -26,13 +26,16 @@ export function CampaignsView({ onBack, onOpen }: { onBack: () => void; onOpen: 
     if (!quiet) setState(p => ({ ...p, [source]: { status: 'loading' } }));
     let next: State;
     try { next = { status: 'ready', list: await fetchCampaigns(source) }; } catch { next = { status: 'error' }; }
-    if (alive.current) setState(p => ({ ...p, [source]: next }));
+    // A quiet check that fails keeps the campaigns already on screen.
+    if (alive.current) setState(p => (quiet && next.status === 'error' && p[source].status === 'ready' ? p : { ...p, [source]: next }));
   }, []);
 
   useEffect(() => {
     alive.current = true;
     SOURCES.forEach(x => { void load(x.source); });
-    return () => { alive.current = false; };
+    // Back from signing up or making a campaign: look again without being asked.
+    const sub = AppState.addEventListener('change', st => { if (st === 'active') SOURCES.forEach(x => { void load(x.source, true); }); });
+    return () => { alive.current = false; sub.remove(); };
   }, [load]);
 
   const refresh = async () => {
@@ -56,14 +59,14 @@ export function CampaignsView({ onBack, onOpen }: { onBack: () => void; onOpen: 
                 <Text style={s.title}>{x.name}</Text>
                 <Text style={s.sub}>{list?.respondrNumber ? `${x.sub} · ${list.respondrNumber}` : x.sub}</Text>
               </View>
-              {status === 'ready' ? <Chip label={list!.connected ? 'Connected' : 'Not connected'} tone={list!.connected ? 'ok' : 'plain'} dot={list!.connected} /> : null}
+              {status === 'ready' ? <Chip label={list!.connected ? 'Connected' : list!.needsReconnect ? 'Reconnect' : 'Not connected'} tone={list!.connected ? 'ok' : 'plain'} dot={list!.connected} /> : null}
             </View>
 
             {status === 'loading' ? <ActivityIndicator color={c.accent2} style={s.wait} accessibilityLabel={`Loading ${x.name}`} /> : null}
             {status === 'error' ? <View style={s.note}><Text style={s.sub}>{`Couldn't load ${x.name} campaigns.`}</Text><Button kind="ghost" label="Try again" onPress={() => { void load(x.source); }} /></View> : null}
 
             {status === 'ready' && list!.connected && !list!.campaigns.length ? (
-              <View style={s.note}><Text style={s.sub}>No campaigns yet. Create one on the website, then pull down to refresh.</Text><Button kind="ghost" label="Open the website" onPress={openWebsite} /></View>
+              <View style={s.note}><Text style={s.sub}>{`This workspace has no active ${x.name} campaigns yet. New ones show up here by themselves.`}</Text><Button kind="ghost" label="Check again" onPress={() => { void load(x.source); }} /></View>
             ) : null}
             {status === 'ready' && list!.connected && list!.campaigns.length ? (
               <View style={s.list}>
@@ -84,12 +87,15 @@ export function CampaignsView({ onBack, onOpen }: { onBack: () => void; onOpen: 
               <Text style={s.how}>Your phone sends the keyword. The lead texts it back to your Respondr number, and that reply starts the campaign.</Text>
             ) : null}
 
-            {status === 'ready' && !list!.connected ? (
+            {status === 'ready' && list!.needsReconnect ? (
+              <View style={s.note}><Text style={s.sub}>{`${x.name} stopped accepting this connection. Reconnect it to see your campaigns.`}</Text><Button label={`Reconnect ${x.name}`} onPress={openWebsite} /></View>
+            ) : null}
+            {status === 'ready' && !list!.connected && !list!.needsReconnect ? (
               <View style={s.invite}>
                 <Text style={s.title}>{x.invite}</Text>
                 {x.points.map(p => <View key={p} style={s.point}><Icon name="check" size={16} color={c.accent2} /><Text style={s.pointText}>{p}</Text></View>)}
-                <Button label={`Connect ${x.name}`} onPress={openWebsite} style={s.connect} />
-                <Text style={s.fine}>Opens the website. Pull down here when you're done.</Text>
+                <Button label="Sign up free" onPress={() => openLink(SIGN_UP_URL[x.source])} style={s.connect} />
+                <View style={s.have}><LinkButton label={`I already have ${x.name}`} onPress={openWebsite} /></View>
               </View>
             ) : null}
           </Card>
@@ -130,5 +136,5 @@ const useStyles = makeStyles(c => ({
   point: { flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
   pointText: { flex: 1, fontSize: 13.5, lineHeight: 19, color: c.t1 },
   connect: { marginTop: 6 },
-  fine: { fontSize: 12, color: c.t2, textAlign: 'center' },
+  have: { alignItems: 'center', paddingVertical: 8 },
 }));

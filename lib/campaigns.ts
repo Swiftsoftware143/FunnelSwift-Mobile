@@ -16,7 +16,7 @@ export type Campaign = {
   keyword?: string;
 };
 
-export type CampaignList = { connected: boolean; campaigns: Campaign[]; respondrNumber?: string };
+export type CampaignList = { connected: boolean; /** It was connected, but the other app now refuses the key. */ needsReconnect?: boolean; campaigns: Campaign[]; respondrNumber?: string };
 
 export type Request = (path: string, init?: { method?: 'GET' | 'POST'; body?: unknown }) => Promise<unknown>;
 
@@ -40,7 +40,7 @@ export function parseCampaigns(source: CampaignSource, raw: unknown): CampaignLi
     // Never guess: a bad reply must show "try again", not a false "Not connected".
     throw new Error('Unexpected reply from the campaigns list');
   }
-  if (!body.connected) return { connected: false, campaigns: [] };
+  if (!body.connected) return { connected: false, needsReconnect: body.needs_reconnect === true, campaigns: [] };
   const campaigns = (body.campaigns as unknown[]).filter(isObj).map(c => ({
     id: str(c.id),
     source,

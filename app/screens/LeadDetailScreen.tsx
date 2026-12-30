@@ -16,6 +16,7 @@ import * as http from '../../lib/http';
 import { buildLeadUpdate, buildStageMove, currentStageOf, customValue, CUSTOM_FIELD_KEYS } from '../../lib/leadUpdate';
 import { leadStagesFrom } from '../../lib/leadStages';
 import { assignBody, ownerChanged, ownerIdOf, ownerLabelOf, teamMembersFrom, type TeamMember } from '../../lib/leadOwner';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import TagSelector from '../components/TagSelector';
 import { Icon, type IconName } from '../components/Icon';
 import { StagePill } from '../components/ui';
@@ -111,6 +112,7 @@ export default function LeadDetailScreen({ route, navigation }: any) {
   }
 
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
 
 
   useEffect(() => {
@@ -259,11 +261,13 @@ export default function LeadDetailScreen({ route, navigation }: any) {
   // Determine visible fields (only show what has data)
   const visibleFields = Object.entries(FIELD_CONFIG).filter(([key]) => {
     if (editing) return true; // Show all in edit mode
+    // A lead with one name doesn't need it listed twice.
+    if (key === 'first_name' && fieldValueOf(lead, key) === fieldValueOf(lead, 'name')) return false;
     return !!fieldValueOf(lead, key);
   });
 
   return (
-    <ScrollView style={[styles.container, { backgroundColor: colors.background }]}>
+    <ScrollView style={[styles.container, { backgroundColor: colors.background }]} contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}>
       <View style={[styles.header, { backgroundColor: colors.surface }]}>
         {editing ? (
           <TextInput
