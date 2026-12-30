@@ -8,6 +8,7 @@ import { currentId, queueReducer, startQueue, type Queue, type QueueEvent } from
 import { loadTexted, saveTexted } from '../../lib/texted';
 import { makeStyles, useTheme } from '../../lib/theme';
 import { Icon } from '../components/Icon';
+import { SomeoneNew } from '../components/SomeoneNew';
 import { Avatar, Button, Card, Chip, EmptyState, LinkButton, ScreenTitle, useToast } from '../components/ui';
 
 export type Person = { id: string; name: string; company?: string; phone?: string | null; /** Event name or lead source */ event?: string; /** Also searched, never shown: the lead's tags */ keywords?: string };
@@ -20,7 +21,6 @@ type Props = {
   /** Set when the user came from a lead's own page. */
   initialLeadId?: string;
   onBack: () => void;
-  onAddLead: () => void;
 };
 
 type Msg = { status: 'loading' | 'error' | 'ready'; text?: string };
@@ -31,10 +31,17 @@ type QEvent = QueueEvent | { type: 'start'; ids: string[] } | { type: 'close' };
 const reducer = (q: Queue | null, e: QEvent): Queue | null =>
   e.type === 'start' ? startQueue(e.ids) : e.type === 'close' ? null : q && queueReducer(q, e);
 
-export function CampaignSendView({ campaign, people, note, initialLeadId, onBack, onAddLead }: Props) {
+export function CampaignSendView({ campaign, people: listed, note, initialLeadId, onBack }: Props) {
   const s = useStyles();
   const { colors: c } = useTheme();
   const [toast, showToast] = useToast();
+  /* People added here stay on top until the list from the server includes them. */
+  const [added, setAdded] = useState<Person[]>([]);
+  const [adding, setAdding] = useState<{ name: string } | null>(null);
+  const people = useMemo(() => {
+    const ids = new Set(added.map(p => p.id));
+    return added.length ? [...added, ...listed.filter(p => !ids.has(p.id))] : listed;
+  }, [added, listed]);
   const byId = useMemo(() => new Map(people.map(p => [p.id, p])), [people]);
   const [picked, setPicked] = useState<string[]>(() => {
     const p = initialLeadId ? byId.get(initialLeadId) : undefined;
@@ -228,8 +235,14 @@ export function CampaignSendView({ campaign, people, note, initialLeadId, onBack
   }
 
   /* ================= pick people ================= */
+  const pickOnly = (id: string) => { setAdding(null); setQuery(''); setTyping(false); setPicked([id]); };
+  const someoneNew = adding ? (
+    <SomeoneNew initialName={adding.name} people={people} onClose={() => setAdding(null)}
+      onAdded={p => { setAdded(a => [p, ...a]); pickOnly(p.id); }}
+      onKnown={p => { pickOnly(p.id); showToast(`That number is already ${p.name}'s, so they're picked.`); }} />
+  ) : null;
   if (!people.length) {
-    return <View style={[s.screen, s.pad]}>{header}<EmptyState icon="leads" title="No leads to text yet" body="Capture a lead with a phone number, then come back here." action="Capture a lead" onAction={onAddLead} /></View>;
+    return <View style={[s.screen, s.pad]}>{header}<EmptyState icon="leads" title="No leads to text yet" body="Add someone with a phone number and their message is ready to send." action="Someone new" onAction={() => setAdding({ name: '' })} />{someoneNew}{toast}</View>;
   }
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = people.filter(p => { const hay = `${p.name} ${p.company ?? ''} ${p.event ?? ''} ${p.keywords ?? ''}`.toLowerCase(); return words.every(w => hay.includes(w)); });
@@ -254,6 +267,12 @@ export function CampaignSendView({ campaign, people, note, initialLeadId, onBack
       </View>
       <FlatList
         style={s.list} data={shown} keyExtractor={p => p.id} keyboardShouldPersistTaps="handled" contentContainerStyle={s.listPad}
+        ListHeaderComponent={
+          <Pressable onPress={() => setAdding({ name: !shown.length && /^[^\d@]+$/.test(query) ? query.trim() : '' })} accessibilityRole="button" accessibilityLabel="Someone new" style={({ pressed }) => [s.row, pressed && s.pressed]}>
+            <Icon name="plus" size={24} color={c.accent2} />
+            <View style={s.flex}><Text style={[s.name, { color: c.accent2 }]}>Someone new</Text><Text style={s.sub}>Save them as a lead and text them now</Text></View>
+          </Pressable>
+        }
         ListEmptyComponent={<View style={s.none}><Text style={s.sub}>{`No one matches "${query}".`}</Text><Button kind="ghost" label="Clear search" onPress={() => setQuery('')} /></View>}
         renderItem={({ item: p }) => {
           const on = picked.includes(p.id), ok = !!cleanPhone(p.phone);
@@ -280,6 +299,7 @@ export function CampaignSendView({ campaign, people, note, initialLeadId, onBack
           </View>
         </View>
       )}
+      {someoneNew}
       {toast}
     </KeyboardAvoidingView>
   );
@@ -319,7 +339,7 @@ export default function CampaignSendScreen({ navigation, route }: any) {
   return (
     <CampaignSendView campaign={campaign} people={people} initialLeadId={lead?.id ? String(lead.id) : undefined}
       note={status === 'loading' ? 'Loading more people…' : status === 'capped' ? `Showing your newest ${people.length} leads.` : status === 'failed' ? 'Some leads could not be loaded. Go back and open this again.' : undefined}
-      onBack={() => navigation.goBack()} onAddLead={() => navigation.navigate('Main', { screen: 'Capture' })} />
+      onBack={() => navigation.goBack()} />
   );
 }
 
