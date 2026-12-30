@@ -28,6 +28,9 @@ import PhotoGalleryBatch from '../components/PhotoGalleryBatch';
 import LinkedInGrab from '../components/LinkedInGrab';
 import TagSelector from '../components/TagSelector';
 import NFCEventCapture from '../components/NFCEventCapture';
+import { CaptureActions } from '../components/CaptureActions';
+import { ScreenTitle } from '../components/ui';
+import { openWebsite } from '../../lib/website';
 
 const ADDABLE_FIELDS: { key: string; label: string; icon: string }[] = [
   { key: 'first_name', label: 'First Name', icon: 'person' },
@@ -62,7 +65,7 @@ const FIELD_DEFAULTS: Record<string, { placeholder: string; keyboard?: any }> = 
 
 const LEAD_SOURCES = ['Walk-in', 'Referral', 'Website', 'Event', 'Social Media', 'Cold Call', 'Email', 'Other'];
 
-export default function CaptureScreen({ navigation }: any) {
+export default function CaptureScreen({ route }: any) {
   const [activeFields, setActiveFields] = useState<string[]>(['email']);
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({ email: '' });
   const [leadSource, setLeadSource] = useState('Walk-in');
@@ -82,6 +85,10 @@ export default function CaptureScreen({ navigation }: any) {
   const { user } = useAuth();
   const { colors } = useTheme();
 
+  // Home's Scan button lands here with the camera already open.
+  const scanAt = route?.params?.scan;
+  useEffect(() => { if (scanAt) setShowScanner(true); }, [scanAt]);
+
   useEffect(() => {
     (async () => {
       const { status } = await Location.requestForegroundPermissionsAsync();
@@ -97,7 +104,7 @@ export default function CaptureScreen({ navigation }: any) {
             id: t.id,
             name: t.name,
             displayName: t.name,
-            color: t.color || '#5B4FFF',
+            color: t.color || '#5B4DF5',
             group: 'Tags',
             groupId: t.group_id || 'default',
             is_system: t.is_system,
@@ -251,10 +258,10 @@ export default function CaptureScreen({ navigation }: any) {
       if (isPlanRefusal(status)) {
         Alert.alert(
           'Plan limit reached',
-          err?.message || 'Your plan does not include more leads. Open Plans to raise the limit.',
+          err?.message || 'Your plan does not include more leads. Plans are on the website.',
           [
             { text: 'Not now', style: 'cancel' },
-            { text: 'See plans', onPress: () => navigation.navigate('Upgrade') },
+            { text: 'Open website', onPress: openWebsite },
           ]
         );
         return false;
@@ -382,10 +389,10 @@ export default function CaptureScreen({ navigation }: any) {
       if (isPlanRefusal(status)) {
         Alert.alert(
           'Plan limit reached',
-          err?.message || 'Your plan does not include more leads. Open Plans to raise the limit.',
+          err?.message || 'Your plan does not include more leads. Plans are on the website.',
           [
             { text: 'Not now', style: 'cancel' },
-            { text: 'See plans', onPress: () => navigation.navigate('Upgrade') },
+            { text: 'Open website', onPress: openWebsite },
           ]
         );
         return;
@@ -428,54 +435,12 @@ export default function CaptureScreen({ navigation }: any) {
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       style={[styles.container, { backgroundColor: colors.background }]}
     >
-      <ScrollView style={styles.scrollView} keyboardShouldPersistTaps="handled">
-        <View style={styles.header}>
-          <Text style={[styles.title, { color: colors.text }]}>Capture Lead</Text>
-<View style={styles.headerActions}>
-            <TouchableOpacity
-              style={[styles.scanButton, { backgroundColor: colors.primary }]}
-              onPress={() => setShowScanner(true)}
-            >
-              <Ionicons name="camera" size={18} color="#fff" />
-              <Text style={styles.scanButtonText}>Scan Card</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.scanButton, { backgroundColor: '#0A66C2'}]}
-              onPress={() => setShowLinkedIn(true)}
-            >
-              <Ionicons name="logo-linkedin" size={16} color="#fff" />
-              <Text style={styles.scanButtonText}>LinkedIn</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.scanButton, { backgroundColor: '#EF4444'}]}
-              onPress={() => setShowPhotoBatch(true)}
-            >
-              <Ionicons name="images" size={18} color="#fff" />
-              <Text style={styles.scanButtonText}>Batch</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.scanButton, { backgroundColor: '#10B981'}]}
-              onPress={() => setShowQR(true)}
-            >
-              <Ionicons name="qr-code" size={18} color="#fff" />
-              <Text style={styles.scanButtonText}>Scan QR</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.scanButton, { backgroundColor: '#8B5CF6'}]}
-              onPress={() => setShowBulkImport(true)}
-            >
-              <Ionicons name="cloud-upload" size={18} color="#fff" />
-              <Text style={styles.scanButtonText}>Bulk</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.scanButton, { backgroundColor: '#F59E0B'}]}
-              onPress={() => setShowNFC(true)}
-            >
-              <Ionicons name="wifi" size={18} color="#fff" />
-              <Text style={styles.scanButtonText}>NFC Event</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
+      <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+        <ScreenTitle title="Capture" sub="Pick a way in, or type it in below." />
+        <CaptureActions
+          onScanCard={() => setShowScanner(true)} onLinkedIn={() => setShowLinkedIn(true)} onBatch={() => setShowPhotoBatch(true)}
+          onScanQr={() => setShowQR(true)} onBulk={() => setShowBulkImport(true)} onNfc={() => setShowNFC(true)}
+        />
 
         <View style={[styles.card, { backgroundColor: colors.surface }]}>
           {/* Always show Email. NOT required on its own: the server needs a name plus one way to
@@ -577,12 +542,12 @@ export default function CaptureScreen({ navigation }: any) {
               style={[styles.tagSelector, { borderColor: colors.border }]}
               onPress={() => setShowTagSelector(true)}
             >
-              <Ionicons name="pricetags" size={18} color={colors.primary} />
+              <Ionicons name="pricetags" size={18} color={colors.link} />
               {selectedTags.length > 0 ? (
                 <View style={styles.selectedTagsRow}>
                   {selectedTags.map(tag => (
                     <View key={tag} style={[styles.miniTag, { backgroundColor: colors.primary + '30' }]}>
-                      <Text style={[styles.miniTagText, { color: colors.primary }]}>{tag}</Text>
+                      <Text style={[styles.miniTagText, { color: colors.link }]}>{tag}</Text>
                     </View>
                   ))}
                 </View>
@@ -604,7 +569,7 @@ export default function CaptureScreen({ navigation }: any) {
                     style={[styles.addFieldChip, { backgroundColor: colors.surfaceLight, borderColor: colors.border }]}
                     onPress={() => addField(field.key)}
                   >
-                    <Ionicons name={field.icon as any} size={14} color={colors.primary} />
+                    <Ionicons name={field.icon as any} size={14} color={colors.link} />
                     <Text style={[styles.addFieldChipText, { color: colors.text }]}>{field.label}</Text>
                   </TouchableOpacity>
                 ))}
@@ -616,7 +581,7 @@ export default function CaptureScreen({ navigation }: any) {
           {location && (
             <View style={styles.locationRow}>
               <Ionicons name="location" size={14} color={colors.success} />
-              <Text style={[styles.locationText, { color: colors.success }]}>GPS Captured</Text>
+              <Text style={[styles.locationText, { color: colors.success }]}>Location saved with this lead</Text>
             </View>
           )}
         </View>
@@ -631,7 +596,7 @@ export default function CaptureScreen({ navigation }: any) {
           ) : (
             <>
               <Ionicons name="add-circle" size={22} color="#fff" />
-              <Text style={styles.submitButtonText}>Capture Lead</Text>
+              <Text style={styles.submitButtonText}>Save lead</Text>
             </>
           )}
         </TouchableOpacity>
@@ -653,7 +618,7 @@ export default function CaptureScreen({ navigation }: any) {
                 id: t.id,
                 name: t.name,
                 displayName: t.name,
-                color: t.color || '#5B4FFF',
+                color: t.color || '#5B4DF5',
                 group: 'Tags',
                 groupId: t.group_id || 'default',
                 is_system: t.is_system,
@@ -734,7 +699,7 @@ export default function CaptureScreen({ navigation }: any) {
           availableTags={availableTags}
           onUpgrade={() => {
             setShowScanner(false);
-            navigation.navigate('Upgrade');
+            openWebsite();
           }}
         />
       </Modal>
@@ -744,17 +709,8 @@ export default function CaptureScreen({ navigation }: any) {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  scrollView: { padding: 16 },
-  header: { marginBottom: 16 },
-  title: { fontSize: 26, fontWeight: 'bold', marginBottom: 12 },
-  headerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' },
-  scanButton: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingHorizontal: 14, paddingVertical: 8,
-    borderRadius: 8, gap: 6,
-  },
-  scanButtonText: { color: '#fff', fontSize: 13, fontWeight: '600' },
-  card: { borderRadius: 12, padding: 16, marginBottom: 16 },
+  scrollContent: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 24 },
+  card: { borderRadius: 16, padding: 16, marginVertical: 16 },
   fieldContainer: { marginBottom: 10 },
   fieldRow: {
     flexDirection: 'row', alignItems: 'center',

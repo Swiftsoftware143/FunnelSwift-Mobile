@@ -15,6 +15,7 @@ import * as DocumentPicker from 'expo-document-picker';
 
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../lib/ThemeContext';
+import { HAIRLINE } from '../../lib/theme';
 import * as http from '../../lib/http';
 import { withDefaultStage } from '../../lib/captureStage';
 import { tagWriteFor } from '../../lib/tagIds';
@@ -353,7 +354,7 @@ export default function BulkImportScreen({ onClose, onComplete }: Props) {
                   style={[styles.contactRow, { borderBottomColor: colors.border }]}
                   onPress={() => loadFromGroup(item.id, item.name)}
                 >
-                  <View style={[styles.groupIconBox, { backgroundColor: item.id === '__all__' ? colors.primary : colors.warning }]}>
+                  <View style={[styles.groupIconBox, { backgroundColor: colors.primary }]}>
                     <Ionicons
                       name={item.id === '__all__' ? 'people' : 'folder'}
                       size={20}
@@ -391,7 +392,7 @@ export default function BulkImportScreen({ onClose, onComplete }: Props) {
               <TouchableOpacity onPress={() => {
                 setContactSelection(prev => prev.map(c => ({ ...c, _selected: true })));
               }}>
-                <Text style={[styles.contactPickerAction, { color: colors.primary }]}>Select All</Text>
+                <Text style={[styles.contactPickerAction, { color: colors.link }]}>Select All</Text>
               </TouchableOpacity>
               <TouchableOpacity onPress={() => {
                 setContactSelection(prev => prev.map(c => ({ ...c, _selected: false })));
@@ -407,7 +408,7 @@ export default function BulkImportScreen({ onClose, onComplete }: Props) {
                 setLeads(selected.map(({ _selected, ...rest }) => ({ ...rest, status: 'pending' as const })));
                 setShowContactPicker(false);
               }}>
-                <Text style={[styles.contactPickerAction, { color: colors.success, fontWeight: '700' }]}>
+                <Text style={[styles.contactPickerAction, { color: colors.link, fontWeight: '700' }]}>
                   Import ({contactSelection.filter(c => c._selected).length})
                 </Text>
               </TouchableOpacity>
@@ -446,7 +447,7 @@ export default function BulkImportScreen({ onClose, onComplete }: Props) {
                   <Ionicons
                     name={item._selected ? 'checkbox' : 'square-outline'}
                     size={22}
-                    color={item._selected ? colors.primary : colors.textMuted}
+                    color={item._selected ? colors.link : colors.textMuted}
                   />
                   <View style={styles.contactRowInfo}>
                     <Text style={[styles.contactRowName, { color: colors.text }]}>{item.name}</Text>
@@ -473,7 +474,7 @@ export default function BulkImportScreen({ onClose, onComplete }: Props) {
             disabled={loading}
           >
             <View style={[styles.sourceIcon, { backgroundColor: colors.primary + '20' }]}>
-              <Ionicons name="people" size={24} color={colors.primary} />
+              <Ionicons name="people" size={24} color={colors.link} />
             </View>
             <View style={styles.sourceInfo}>
               <Text style={[styles.sourceName, { color: colors.text }]}>Phone Contacts</Text>
@@ -489,8 +490,8 @@ export default function BulkImportScreen({ onClose, onComplete }: Props) {
             onPress={importFromCSV}
             disabled={loading}
           >
-            <View style={[styles.sourceIcon, { backgroundColor: colors.warning + '20' }]}>
-              <Ionicons name="document-text" size={24} color={colors.warning} />
+            <View style={[styles.sourceIcon, { backgroundColor: colors.primary + '20' }]}>
+              <Ionicons name="document-text" size={24} color={colors.link} />
             </View>
             <View style={styles.sourceInfo}>
               <Text style={[styles.sourceName, { color: colors.text }]}>CSV File</Text>
@@ -503,7 +504,7 @@ export default function BulkImportScreen({ onClose, onComplete }: Props) {
 
           {loading && (
             <View style={styles.loadingRow}>
-              <ActivityIndicator size="large" color={colors.primary} />
+              <ActivityIndicator size="large" color={colors.link} />
               <Text style={[styles.loadingText, { color: colors.textMuted }]}>
                 Reading contacts...
               </Text>
@@ -550,7 +551,7 @@ export default function BulkImportScreen({ onClose, onComplete }: Props) {
                   ) : item.status === 'error' ? (
                     <Ionicons name="alert-circle" size={22} color={colors.error} />
                   ) : item.status === 'importing' ? (
-                    <ActivityIndicator size="small" color={colors.primary} />
+                    <ActivityIndicator size="small" color={colors.link} />
                   ) : (
                     <TouchableOpacity onPress={() => removeLead(index)}>
                       <Ionicons name="close-circle" size={22} color={colors.textMuted} />
@@ -617,7 +618,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-around',
     paddingVertical: 8,
     borderBottomWidth: 1,
-    borderBottomColor: '#e5e7eb',
+    borderBottomColor: HAIRLINE,
   },
   contactPickerAction: {
     fontSize: 14,

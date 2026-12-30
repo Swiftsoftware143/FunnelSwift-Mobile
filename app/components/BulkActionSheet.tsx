@@ -117,7 +117,7 @@ export default function BulkActionSheet({
                     <Ionicons
                       name={on ? (multi ? 'checkbox' : 'radio-button-on') : multi ? 'square-outline' : 'radio-button-off'}
                       size={20}
-                      color={on ? colors.primary : colors.textMuted}
+                      color={on ? colors.link : colors.textMuted}
                     />
                   </TouchableOpacity>
                 );

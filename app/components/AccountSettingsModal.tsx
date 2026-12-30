@@ -11,12 +11,17 @@ import {
   Platform,
   ScrollView,
   Image,
+  Modal,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useTheme } from '../../lib/ThemeContext';
 import { useAuth } from '../../lib/AuthContext';
 import * as http from '../../lib/http';
+import { openLink } from '../../lib/website';
+import CloseAccountModal from './CloseAccountModal';
+import TagsManager from './TagsManager';
+import { Card, Row } from './ui';
 
 interface Props {
   onClose: () => void;
@@ -38,6 +43,7 @@ export default function AccountSettingsModal({ onClose }: Props) {
   // here, and a removal made here is what the console shows next.
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
+  const [sheet, setSheet] = useState<'tags' | 'close' | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -147,7 +153,7 @@ export default function AccountSettingsModal({ onClose }: Props) {
         <TouchableOpacity onPress={onClose}>
           <Ionicons name="close" size={28} color={colors.text} />
         </TouchableOpacity>
-        <Text style={[styles.title, { color: colors.text }]}>Account Settings</Text>
+        <Text style={[styles.title, { color: colors.text }]}>Account</Text>
         <View style={{ width: 28 }} />
       </View>
 
@@ -280,8 +286,20 @@ export default function AccountSettingsModal({ onClose }: Props) {
           )}
         </TouchableOpacity>
 
+        <Text style={[styles.sectionTitle, { color: colors.text, marginTop: 32 }]}>More</Text>
+        <Card>
+          <Row first title="Manage tags" sub="Add or delete tags and tag groups" onPress={() => setSheet('tags')} />
+          <Row title="Download my data" sub="From your profile on the website" onPress={() => openLink('https://funnelswift.net/login')} />
+          <Row title="Privacy policy" onPress={() => openLink('https://funnelswift.net/privacy')} />
+          <Row title="Terms of service" onPress={() => openLink('https://funnelswift.net/terms')} />
+          <Row title="Cookie policy" onPress={() => openLink('https://funnelswift.net/cookies')} />
+          <Row title="Close my account" onPress={() => setSheet('close')} />
+        </Card>
+
         <View style={{ height: 40 }} />
       </ScrollView>
+      <Modal visible={sheet === 'tags'} animationType="slide" onRequestClose={() => setSheet(null)}><TagsManager onClose={() => setSheet(null)} /></Modal>
+      <Modal visible={sheet === 'close'} animationType="slide" onRequestClose={() => setSheet(null)}><CloseAccountModal onClose={() => setSheet(null)} /></Modal>
     </KeyboardAvoidingView>
   );
 }

@@ -76,11 +76,7 @@ const ROWS: Array<{ key: UsageKey; label: string; drivesWarning: boolean }> = [
   { key: 'cards', label: 'Cards', drivesWarning: true },
   { key: 'qr_codes', label: 'QR codes', drivesWarning: true },
   { key: 'tags', label: 'Tags', drivesWarning: true },
-  // Seats are shown but never drive the warning: a solo workspace holds 1 of 1 seat BY DESIGN
-  // (measured on a fresh signup 2026-12-10 — `team: 1`, `limits.team: 1`), so letting it raise the
-  // banner would cry wolf on every phone that has one person in it. The Team screen owns seats and
-  // already prints used/limit beside the invite door.
-  { key: 'team', label: 'Team seats', drivesWarning: false },
+  // Team seats are not shown on the phone: the team is managed on the website.
 ];
 
 /** The share of a ceiling at which the customer deserves a warning — the gate is close. */

@@ -150,7 +150,7 @@ export default function QRCodeScanner({ onScanComplete, onClose }: Props) {
   if (!permission?.granted) {
     return (
       <View style={[styles.container, { backgroundColor: colors.background }]}>
-        <ActivityIndicator size="large" color={colors.primary} />
+        <ActivityIndicator size="large" color={colors.link} />
         <Text style={[styles.permissionText, { color: colors.text }]}>
           Requesting camera permission...
         </Text>
@@ -251,7 +251,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     width: 30,
     height: 30,
-    borderColor: '#5B4FFF',
+    borderColor: '#5B4DF5',
   },
   cornerTL: {
     top: 0,

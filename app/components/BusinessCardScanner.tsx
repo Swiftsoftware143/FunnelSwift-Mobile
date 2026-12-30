@@ -13,6 +13,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../lib/ThemeContext';
+import { HAIRLINE } from '../../lib/theme';
 import * as http from '../../lib/http';
 
 export interface ScannedCardData {
@@ -130,7 +131,7 @@ export default function BusinessCardScanner({ onScanComplete, onClose, available
           'Card scans used up',
           err.message || 'Your plan’s card-scan allowance is used up.',
           [
-            ...(onUpgrade ? [{ text: 'See plans', onPress: onUpgrade }] : []),
+            ...(onUpgrade ? [{ text: 'Open website', onPress: onUpgrade }] : []),
             {
               text: 'Enter manually',
               onPress: () => {
@@ -223,7 +224,7 @@ export default function BusinessCardScanner({ onScanComplete, onClose, available
   if (!permission?.granted) {
     return (
       <View style={[styles.container, { backgroundColor: colors.background }]}>
-        <ActivityIndicator size="large" color={colors.primary} />
+        <ActivityIndicator size="large" color={colors.link} />
         <Text style={[styles.permissionText, { color: colors.text }]}>
           Requesting camera permission...
         </Text>
@@ -234,7 +235,7 @@ export default function BusinessCardScanner({ onScanComplete, onClose, available
   if (processing) {
     return (
       <View style={[styles.container, { backgroundColor: colors.background }]}>
-        <ActivityIndicator size="large" color={colors.primary} />
+        <ActivityIndicator size="large" color={colors.link} />
         <Text style={[styles.processingText, { color: colors.text }]}>
           Processing business card...
         </Text>
@@ -262,7 +263,7 @@ export default function BusinessCardScanner({ onScanComplete, onClose, available
           >
             <Text style={[
               styles.saveText, 
-              { color: selectedTags.length > 0 ? colors.primary : colors.textMuted }
+              { color: selectedTags.length > 0 ? colors.link : colors.textMuted }
             ]}>
               Save ({selectedTags.length})
             </Text>
@@ -311,7 +312,7 @@ export default function BusinessCardScanner({ onScanComplete, onClose, available
                 <Ionicons
                   name="flash"
                   size={12}
-                  color={selectedTags.find(t => t.id === tag.id) ? '#fff' : colors.primary}
+                  color={selectedTags.find(t => t.id === tag.id) ? '#fff' : colors.link}
                 />
               )}
             </TouchableOpacity>
@@ -341,7 +342,7 @@ export default function BusinessCardScanner({ onScanComplete, onClose, available
             <Text style={[styles.buttonText, { color: colors.text }]}>Retake</Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.button, { backgroundColor: colors.error }]}
+            style={[styles.button, { backgroundColor: colors.errorFill }]}
             onPress={onClose}
           >
             <Ionicons name="close" size={24} color="#fff" />
@@ -429,7 +430,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingBottom: 20,
     borderBottomWidth: 1,
-    borderBottomColor: '#333',
+    borderBottomColor: HAIRLINE,
   },
   scannedName: {
     fontSize: 20,
@@ -489,7 +490,7 @@ const styles = StyleSheet.create({
     height: 30,
     borderTopWidth: 3,
     borderLeftWidth: 3,
-    borderColor: '#5B4FFF',
+    borderColor: '#5B4DF5',
   },
   cornerTR: {
     position: 'absolute',
@@ -499,7 +500,7 @@ const styles = StyleSheet.create({
     height: 30,
     borderTopWidth: 3,
     borderRightWidth: 3,
-    borderColor: '#5B4FFF',
+    borderColor: '#5B4DF5',
   },
   cornerBL: {
     position: 'absolute',
@@ -509,7 +510,7 @@ const styles = StyleSheet.create({
     height: 30,
     borderBottomWidth: 3,
     borderLeftWidth: 3,
-    borderColor: '#5B4FFF',
+    borderColor: '#5B4DF5',
   },
   cornerBR: {
     position: 'absolute',
@@ -519,7 +520,7 @@ const styles = StyleSheet.create({
     height: 30,
     borderBottomWidth: 3,
     borderRightWidth: 3,
-    borderColor: '#5B4FFF',
+    borderColor: '#5B4DF5',
   },
   scannerHint: {
     color: '#fff',

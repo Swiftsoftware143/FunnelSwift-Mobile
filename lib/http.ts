@@ -675,16 +675,6 @@ export function getKineticQrCodes() {
   return request<any[]>('/kinetic/qr');
 }
 
-// ── IncentiveSwift Config (API key for mobile app to call IS directly) ──
-export function getIncentiveSwiftConfig() {
-  return request<{
-    connected: boolean;
-    api_key: string | null;
-    base_url: string | null;
-    campaigns_url: string | null;
-  }>('/incentiveswift/config');
-}
-
 // ── Plans and plan requests — the Upgrade surface ──
 //
 // A workspace the plan gates READ, but until now there was no door to change it: the Kinetic
@@ -754,24 +744,6 @@ export function withdrawPlanRequest(id: string) {
   return request<{ status?: string; withdrawn?: boolean }>('/plan-requests/' + id, {
     method: 'DELETE',
   });
-}
-
-// ── Campaigns (fetched directly from IncentiveSwift API) ──
-export async function getCampaigns(): Promise<{ campaigns: any[] }> {
-  const config = await getIncentiveSwiftConfig();
-  if (!config.connected || !config.api_key || !config.campaigns_url) {
-    return { campaigns: [] };
-  }
-  const response = await fetch(config.campaigns_url, {
-    headers: {
-      'Authorization': `Bearer ${config.api_key}`,
-      'Content-Type': 'application/json',
-    },
-  });
-  if (!response.ok) {
-    return { campaigns: [] };
-  }
-  return response.json();
 }
 
 // ── Offline Queue ──

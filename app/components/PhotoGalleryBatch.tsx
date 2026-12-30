@@ -176,7 +176,7 @@ export default function PhotoGalleryBatch({ onClose }: Props) {
         </TouchableOpacity>
         <Text style={[styles.title, { color: colors.text }]}>Photo Batch</Text>
         <TouchableOpacity onPress={pickImages}>
-          <Ionicons name="add" size={28} color={colors.primary} />
+          <Ionicons name="add" size={28} color={colors.link} />
         </TouchableOpacity>
       </View>
 
@@ -201,7 +201,7 @@ export default function PhotoGalleryBatch({ onClose }: Props) {
       {images.length === 0 && (
         <View style={styles.emptyState}>
           <Ionicons name="images" size={64} color={colors.textMuted} />
-          <Text style={[styles.emptyTitle, { color: colors.text }]}>Photo Gallery Batch</Text>
+          <Text style={[styles.emptyTitle, { color: colors.text }]}>Scan several cards at once</Text>
           <Text style={[styles.emptyDesc, { color: colors.textMuted }]}>
             Select multiple business card photos from your gallery.{'\n'}
             Each card will be OCR'd and saved as a lead.
@@ -232,7 +232,7 @@ export default function PhotoGalleryBatch({ onClose }: Props) {
                 ) : item.status === 'error' ? (
                   <Ionicons name="alert-circle" size={18} color="#ef4444" />
                 ) : item.status === 'processing' ? (
-                  <ActivityIndicator size="small" color="#5B4FFF" />
+                  <ActivityIndicator size="small" color="#fff" />
                 ) : (
                   <TouchableOpacity onPress={() => removeImage(index)}>
                     <Ionicons name="close-circle" size={18} color="#fff" />
@@ -248,8 +248,8 @@ export default function PhotoGalleryBatch({ onClose }: Props) {
       {images.length > 0 && (
         <View style={styles.footer}>
           <TouchableOpacity style={styles.addMoreBtn} onPress={pickImages}>
-            <Ionicons name="add" size={20} color={colors.primary} />
-            <Text style={[styles.addMoreText, { color: colors.primary }]}>Add More</Text>
+            <Ionicons name="add" size={20} color={colors.link} />
+            <Text style={[styles.addMoreText, { color: colors.link }]}>Add More</Text>
           </TouchableOpacity>
 
           <TouchableOpacity

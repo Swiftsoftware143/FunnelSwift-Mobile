@@ -11,6 +11,7 @@ import {
 import NfcManager, { NfcTech, NfcEvents } from 'react-native-nfc-manager';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../lib/ThemeContext';
+import { HAIRLINE } from '../../lib/theme';
 
 // Initialize NFC
 NfcManager.start();
@@ -253,7 +254,7 @@ export default function NFCEventCapture({
           </TouchableOpacity>
           <Text style={[styles.title, { color: colors.text }]}>Select Tags</Text>
           <TouchableOpacity onPress={() => setShowTagSelector(false)}>
-            <Text style={[styles.doneText, { color: colors.primary }]}>
+            <Text style={[styles.doneText, { color: colors.link }]}>
               Done ({selectedTags.length})
             </Text>
           </TouchableOpacity>
@@ -292,7 +293,7 @@ export default function NFCEventCapture({
                 <Ionicons
                   name="flash"
                   size={12}
-                  color={selectedTags.find(t => t.id === tag.id) ? '#fff' : colors.primary}
+                  color={selectedTags.find(t => t.id === tag.id) ? '#fff' : colors.link}
                 />
               )}
             </TouchableOpacity>
@@ -331,7 +332,7 @@ export default function NFCEventCapture({
           </Text>
         </View>
         <TouchableOpacity onPress={() => setShowTagSelector(true)}>
-          <Text style={[styles.editTagsText, { color: colors.primary }]}>
+          <Text style={[styles.editTagsText, { color: colors.link }]}>
             Edit Tags
           </Text>
         </TouchableOpacity>
@@ -354,7 +355,7 @@ export default function NFCEventCapture({
       </View>
 
       <View style={styles.counterContainer}>
-        <Text style={[styles.counterNumber, { color: colors.primary }]}>
+        <Text style={[styles.counterNumber, { color: colors.link }]}>
           {capturedCount}
         </Text>
         <Text style={[styles.counterLabel, { color: colors.textMuted }]}>
@@ -364,8 +365,8 @@ export default function NFCEventCapture({
 
       {hasNfc === false && (
         <View style={styles.noNfcBanner}>
-          <Ionicons name="alert-circle" size={20} color="#ef4444" />
-          <Text style={{ color: '#ef4444', fontSize: 13, marginLeft: 8 }}>
+          <Ionicons name="alert-circle" size={20} color={colors.error} />
+          <Text style={{ color: colors.error, fontSize: 13, marginLeft: 8 }}>
             NFC not available on this device
           </Text>
         </View>
@@ -374,7 +375,7 @@ export default function NFCEventCapture({
       <View style={styles.scanArea}>
         {!isScanning ? (
           <TouchableOpacity
-            style={[styles.startButton, { backgroundColor: hasNfc === false ? '#666' : colors.primary }]}
+            style={[styles.startButton, { backgroundColor: colors.primary, opacity: hasNfc === false ? 0.45 : 1 }]}
             onPress={() => setIsScanning(true)}
             disabled={hasNfc === false}
           >
@@ -467,7 +468,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: '#333',
+    borderBottomColor: HAIRLINE,
   },
   previewLabel: { fontSize: 12, marginBottom: 8 },
   previewTags: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

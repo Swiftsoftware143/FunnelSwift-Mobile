@@ -72,10 +72,10 @@ export default function QuickCaptureModal({ visible, onClose, onCaptured, onSeeP
         // and the rep gets the door to the plans instead of a bare "Error".
         Alert.alert(
           'Plan limit reached',
-          err?.message || 'Your plan does not include more leads. Open Plans to raise the limit.',
+          err?.message || 'Your plan does not include more leads. Plans are on the website.',
           [
             { text: 'Not now', style: 'cancel' },
-            { text: 'See plans', onPress: () => { onClose(); onSeePlans?.(); } },
+            { text: 'Open website', onPress: () => { onClose(); onSeePlans?.(); } },
           ],
         );
       } else if (captureDisposition(status) === 'hold') {

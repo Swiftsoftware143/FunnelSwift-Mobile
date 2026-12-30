@@ -190,8 +190,8 @@ export default function TagSelector({
                     setTimeout(() => newTagInputRef.current?.focus(), 100);
                   }}
                 >
-                  <Ionicons name="add-circle" size={20} color={colors.primary} />
-                  <Text style={[styles.newTagButtonText, { color: colors.primary }]}>New Tag</Text>
+                  <Ionicons name="add-circle" size={20} color={colors.link} />
+                  <Text style={[styles.newTagButtonText, { color: colors.link }]}>New Tag</Text>
                 </TouchableOpacity>
               )}
             </View>
@@ -212,7 +212,7 @@ export default function TagSelector({
             {groupedTags.map(group => (
               <View key={group.groupId} style={styles.group}>
                 <View style={styles.groupHeader}>
-                  <Text style={[styles.groupIcon]}>{group.groupIcon}</Text>
+                  <Text style={[styles.groupIcon, { color: colors.textMuted }]}>{group.groupIcon}</Text>
                   <Text style={[styles.groupTitle, { color: colors.textMuted }]}>
                     {group.groupName}
                   </Text>
@@ -226,14 +226,14 @@ export default function TagSelector({
                         style={[
                           styles.tag,
                           {
-                            backgroundColor: isSelected ? tag.color : colors.surfaceLight,
-                            borderColor: isSelected ? tag.color : colors.border,
+                            backgroundColor: isSelected ? colors.primary : colors.surfaceLight,
+                            borderColor: isSelected ? colors.primary : colors.border,
                           },
                         ]}
                         onPress={() => onToggleTag(tag.name)}
                       >
                         {tag.icon && (
-                          <Text style={styles.tagIcon}>{tag.icon}</Text>
+                          <Text style={[styles.tagIcon, { color: colors.text }]}>{tag.icon}</Text>
                         )}
                         <Text
                           style={[

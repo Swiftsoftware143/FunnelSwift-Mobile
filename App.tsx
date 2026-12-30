@@ -1,14 +1,16 @@
-import React, { useEffect } from 'react';
-import { StatusBar } from 'expo-status-bar';
-import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
+import React, { useEffect, useMemo } from 'react';
+import { View } from 'react-native';
+import { DarkTheme, DefaultTheme, NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from './lib/AuthContext';
-import { ThemeProvider } from './lib/ThemeContext';
+import { configureCampaigns } from './lib/campaigns';
+import { request } from './lib/http';
+import { ThemeProvider, useTheme } from './lib/theme';
 
-// Screens
 import LoginScreen from './app/screens/LoginScreen';
 import HomeScreen from './app/screens/HomeScreen';
 import CaptureScreen from './app/screens/CaptureScreen';
@@ -16,46 +18,42 @@ import LeadsScreen from './app/screens/LeadsScreen';
 import ProfileScreen from './app/screens/ProfileScreen';
 import LeadDetailScreen from './app/screens/LeadDetailScreen';
 import KineticCardsScreen from './app/screens/KineticCardsScreen';
-import IntegrationsScreen from './app/screens/IntegrationsScreen';
-import UpgradeScreen from './app/screens/UpgradeScreen';
-import TeamScreen from './app/screens/TeamScreen';
-import ActivityScreen from './app/screens/ActivityScreen';
+import CampaignsScreen from './app/screens/Campaigns';
+import CampaignSendScreen from './app/screens/CampaignSend';
 
 const Stack = createStackNavigator();
 const Tab = createBottomTabNavigator();
 const navigationRef = createNavigationContainerRef<any>();
 
+// Campaign calls go through the app's own API client: same address, sign-in and expiry handling.
+configureCampaigns((path, init) =>
+  request(path, { method: init?.method ?? 'GET', ...(init?.body === undefined ? {} : { body: JSON.stringify(init.body) }) }),
+);
+
+const TAB_ICONS: Record<string, [keyof typeof Ionicons.glyphMap, keyof typeof Ionicons.glyphMap]> = {
+  Home: ['home', 'home-outline'],
+  Capture: ['add-circle', 'add-circle-outline'],
+  KineticCards: ['flash', 'flash-outline'],
+  Leads: ['people', 'people-outline'],
+  Profile: ['person', 'person-outline'],
+};
+
 function MainTabs() {
+  const { colors: c } = useTheme();
+  const insets = useSafeAreaInsets();
   return (
     <Tab.Navigator
+      // Each screen draws its own single title, so there is no header, only room for the status bar.
+      sceneContainerStyle={{ backgroundColor: c.bg, paddingTop: insets.top }}
       screenOptions={({ route }) => ({
-        tabBarIcon: ({ focused, color, size }) => {
-          let iconName: keyof typeof Ionicons.glyphMap = 'home';
-          
-          if (route.name === 'Home') {
-            iconName = focused ? 'home' : 'home-outline';
-          } else if (route.name === 'Capture') {
-            iconName = focused ? 'add-circle' : 'add-circle-outline';
-          } else if (route.name === 'Leads') {
-            iconName = focused ? 'people' : 'people-outline';
-          } else if (route.name === 'KineticCards') {
-            iconName = focused ? 'flash' : 'flash-outline';
-          } else if (route.name === 'Profile') {
-            iconName = focused ? 'person' : 'person-outline';
-          }
-          
-          return <Ionicons name={iconName} size={size} color={color} />;
-        },
-        tabBarActiveTintColor: '#5B4FFF',
-        tabBarInactiveTintColor: '#94A3B8',
-        tabBarStyle: {
-          backgroundColor: '#1e2130',
-          borderTopColor: '#2e3245',
-        },
-        headerStyle: {
-          backgroundColor: '#0f1117',
-        },
-        headerTintColor: '#F1F5F9',
+        headerShown: false,
+        tabBarIcon: ({ focused, size }) => (
+          <Ionicons name={TAB_ICONS[route.name]![focused ? 0 : 1]} size={size} color={focused ? c.accent2 : c.t3} />
+        ),
+        tabBarActiveTintColor: c.t1,
+        tabBarInactiveTintColor: c.t3,
+        tabBarStyle: { backgroundColor: c.tabbar, borderTopColor: c.line },
+        tabBarHideOnKeyboard: true,
       })}
     >
       <Tab.Screen name="Home" component={HomeScreen} />
@@ -67,6 +65,17 @@ function MainTabs() {
   );
 }
 
+/** Full screens without a header keep clear of the status bar and the phone's own buttons. */
+function inset(Screen: React.ComponentType<any>) {
+  return function InsetScreen(props: any) {
+    const { colors: c } = useTheme();
+    const insets = useSafeAreaInsets();
+    return <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: insets.top, paddingBottom: insets.bottom }}><Screen {...props} /></View>;
+  };
+}
+const Campaigns = inset(CampaignsScreen);
+const CampaignSend = inset(CampaignSendScreen);
+
 /**
  * The stack follows the session.
  *
@@ -77,6 +86,7 @@ function MainTabs() {
  */
 function RootNavigator() {
   const { user } = useAuth();
+  const { colors: c, isDark } = useTheme();
 
   useEffect(() => {
     if (user !== null) return;
@@ -87,51 +97,28 @@ function RootNavigator() {
     }
   }, [user]);
 
+  const navTheme = useMemo(() => {
+    const base = isDark ? DarkTheme : DefaultTheme;
+    return { ...base, colors: { ...base.colors, primary: c.accent2, background: c.bg, card: c.bg, text: c.t1, border: c.line, notification: c.accent } };
+  }, [c, isDark]);
+
   return (
-    <NavigationContainer ref={navigationRef}>
-      <StatusBar style="light" />
+    <NavigationContainer ref={navigationRef} theme={navTheme}>
       <Stack.Navigator
         screenOptions={{
-          headerStyle: { backgroundColor: '#0f1117' },
-          headerTintColor: '#F1F5F9',
-          cardStyle: { backgroundColor: '#0f1117' },
+          headerShown: false,
+          headerStyle: { backgroundColor: c.bg, elevation: 0, shadowOpacity: 0 },
+          headerTintColor: c.t1,
+          cardStyle: { backgroundColor: c.bg },
         }}
       >
-        <Stack.Screen 
-          name="Login" 
-          component={LoginScreen} 
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen 
-          name="Main" 
-          component={MainTabs} 
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen 
-          name="LeadDetail" 
-          component={LeadDetailScreen}
-          options={{ title: 'Lead Details' }}
-        />
-        <Stack.Screen
-          name="Integrations"
-          component={IntegrationsScreen}
-          options={{ title: 'Integrations' }}
-        />
-        <Stack.Screen
-          name="Upgrade"
-          component={UpgradeScreen}
-          options={{ title: 'Plans & Upgrade' }}
-        />
-        <Stack.Screen
-          name="Team"
-          component={TeamScreen}
-          options={{ title: 'Team' }}
-        />
-        <Stack.Screen
-          name="Activity"
-          component={ActivityScreen}
-          options={{ title: 'Activity' }}
-        />
+        <Stack.Screen name="Login" component={LoginScreen} />
+        <Stack.Screen name="Main" component={MainTabs} />
+        {/* The lead's name is the title, so the header only holds the back arrow. */}
+        <Stack.Screen name="LeadDetail" component={LeadDetailScreen} options={{ headerShown: true, title: '' }} />
+        <Stack.Screen name="Campaigns" component={Campaigns} />
+        {/* Leaving mid-queue goes through Stop, so no swipe back here. */}
+        <Stack.Screen name="CampaignSend" component={CampaignSend} options={{ gestureEnabled: false }} />
       </Stack.Navigator>
     </NavigationContainer>
   );

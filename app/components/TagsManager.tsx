@@ -41,14 +41,14 @@ export default function TagsManager({ onClose }: Props) {
   const [showNewGroup, setShowNewGroup] = useState(false);
   const [showNewTag, setShowNewTag] = useState(false);
   const [newGroupName, setNewGroupName] = useState('');
-  const [newGroupColor, setNewGroupColor] = useState('#5B4FFF');
+  const [newGroupColor, setNewGroupColor] = useState('#5B4DF5');
   const [newTagName, setNewTagName] = useState('');
-  const [newTagColor, setNewTagColor] = useState('#5B4FFF');
+  const [newTagColor, setNewTagColor] = useState('#5B4DF5');
   const [newTagGroup, setNewTagGroup] = useState('');
   const [filterGroup, setFilterGroup] = useState<string>('');
   const { colors } = useTheme();
 
-  const COLORS = ['#5B4FFF','#22c55e','#F59E0B','#ef4444','#ec4899','#06b6d4','#8b5cf6','#14b8a6'];
+  const COLORS = ['#5B4DF5','#22c55e','#F59E0B','#ef4444','#ec4899','#06b6d4','#8b5cf6','#14b8a6'];
 
   useEffect(() => { loadData(); }, []);
 
@@ -110,7 +110,7 @@ export default function TagsManager({ onClose }: Props) {
   if (loading) {
     return (
       <View style={[styles.container, styles.centered, { backgroundColor: colors.background }]}>
-        <ActivityIndicator size="large" color={colors.primary} />
+        <ActivityIndicator size="large" color={colors.link} />
       </View>
     );
   }
@@ -136,7 +136,7 @@ export default function TagsManager({ onClose }: Props) {
           style={[styles.tab, tab === 'groups' && styles.tabActive]}
           onPress={() => setTab('groups')}
         >
-          <Text style={[styles.tabText, { color: tab === 'groups' ? colors.primary : colors.textMuted }]}>
+          <Text style={[styles.tabText, { color: tab === 'groups' ? colors.link : colors.textMuted }]}>
             Tag Groups ({groups.length})
           </Text>
         </TouchableOpacity>
@@ -144,7 +144,7 @@ export default function TagsManager({ onClose }: Props) {
           style={[styles.tab, tab === 'tags' && styles.tabActive]}
           onPress={() => setTab('tags')}
         >
-          <Text style={[styles.tabText, { color: tab === 'tags' ? colors.primary : colors.textMuted }]}>
+          <Text style={[styles.tabText, { color: tab === 'tags' ? colors.link : colors.textMuted }]}>
             Tags ({tags.length})
           </Text>
         </TouchableOpacity>
@@ -204,8 +204,8 @@ export default function TagsManager({ onClose }: Props) {
             </View>
           ) : (
             <TouchableOpacity style={styles.addRow} onPress={() => setShowNewGroup(true)}>
-              <Ionicons name="add-circle" size={22} color={colors.primary} />
-              <Text style={[styles.addText, { color: colors.primary }]}>Add Tag Group</Text>
+              <Ionicons name="add-circle" size={22} color={colors.link} />
+              <Text style={[styles.addText, { color: colors.link }]}>Add Tag Group</Text>
             </TouchableOpacity>
           )}
         </View>
@@ -220,7 +220,7 @@ export default function TagsManager({ onClose }: Props) {
               style={[styles.filterChip, !filterGroup && { backgroundColor: colors.primary + '20' }]}
               onPress={() => setFilterGroup('')}
             >
-              <Text style={[styles.filterText, !filterGroup && { color: colors.primary }]}>All</Text>
+              <Text style={[styles.filterText, { color: filterGroup ? colors.text : colors.link }]}>All</Text>
             </TouchableOpacity>
             {groups.map(g => (
               <TouchableOpacity
@@ -228,7 +228,7 @@ export default function TagsManager({ onClose }: Props) {
                 style={[styles.filterChip, filterGroup === g.name && { backgroundColor: colors.primary + '20' }]}
                 onPress={() => setFilterGroup(filterGroup === g.name ? '' : g.name)}
               >
-                <Text style={[styles.filterText, filterGroup === g.name && { color: colors.primary }]}>{g.name}</Text>
+                <Text style={[styles.filterText, { color: filterGroup === g.name ? colors.link : colors.text }]}>{g.name}</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -294,8 +294,8 @@ export default function TagsManager({ onClose }: Props) {
             </View>
           ) : (
             <TouchableOpacity style={styles.addRow} onPress={() => setShowNewTag(true)}>
-              <Ionicons name="add-circle" size={22} color={colors.primary} />
-              <Text style={[styles.addText, { color: colors.primary }]}>Add Tag</Text>
+              <Ionicons name="add-circle" size={22} color={colors.link} />
+              <Text style={[styles.addText, { color: colors.link }]}>Add Tag</Text>
             </TouchableOpacity>
           )}
         </View>
@@ -314,7 +314,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 20, fontWeight: '700' },
   tabRow: { flexDirection: 'row', marginHorizontal: 16, borderRadius: 12, overflow: 'hidden' },
   tab: { flex: 1, paddingVertical: 12, alignItems: 'center' },
-  tabActive: { borderBottomWidth: 2, borderBottomColor: '#5B4FFF' },
+  tabActive: { borderBottomWidth: 2, borderBottomColor: '#5B4DF5' },
   tabText: { fontSize: 14, fontWeight: '600' },
   listWrap: { flex: 1, padding: 16 },
   emptyText: { fontSize: 14, textAlign: 'center', paddingVertical: 40, lineHeight: 20 },

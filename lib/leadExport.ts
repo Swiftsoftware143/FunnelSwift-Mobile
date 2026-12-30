@@ -55,7 +55,7 @@ export function looksLikeCsv(csv: string | null | undefined): boolean {
 export function planRefusalSentence(serverSentence: string | null | undefined): string {
   const sentence = (serverSentence || '').trim();
   if (sentence) return sentence;
-  return 'Lead export is not included in your current plan. Open Upgrade to see the plans that include it.';
+  return 'Lead export is not included in your current plan. Plans are on the website.';
 }
 
 /** What the customer reads once the file is on their phone. */

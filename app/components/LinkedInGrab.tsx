@@ -100,7 +100,7 @@ export default function LinkedInGrab({ onComplete, onClose }: Props) {
 
       <View style={styles.content}>
         <View style={[styles.iconRow, { backgroundColor: colors.primary + '15' }]}>
-          <Ionicons name="logo-linkedin" size={48} color="#0A66C2" />
+          <Ionicons name="logo-linkedin" size={48} color={colors.link} />
         </View>
 
         <Text style={[styles.heading, { color: colors.text }]}>
@@ -130,7 +130,7 @@ export default function LinkedInGrab({ onComplete, onClose }: Props) {
         />
 
         <TouchableOpacity
-          style={[styles.grabBtn, { backgroundColor: '#0A66C2', opacity: loading ? 0.6 : 1 }]}
+          style={[styles.grabBtn, { backgroundColor: colors.primary, opacity: loading ? 0.6 : 1 }]}
           onPress={handleGrab}
           disabled={loading}
         >

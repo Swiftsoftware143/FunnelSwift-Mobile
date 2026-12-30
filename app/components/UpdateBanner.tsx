@@ -19,8 +19,6 @@ export default function UpdateBanner() {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 12,
-        marginHorizontal: 16,
-        marginBottom: 12,
         padding: 14,
         borderRadius: 12,
         backgroundColor: colors.surface,
@@ -28,12 +26,12 @@ export default function UpdateBanner() {
         borderColor: colors.primary,
       }}
     >
-      <Ionicons name="refresh-outline" size={20} color={colors.primary} />
+      <Ionicons name="refresh-outline" size={20} color={colors.link} />
       <View style={{ flex: 1 }}>
         <Text style={{ color: colors.text, fontSize: 15, fontWeight: '700' }}>New version available</Text>
         <Text style={{ color: colors.textMuted, fontSize: 13 }}>{line}</Text>
       </View>
-      <Ionicons name="open-outline" size={18} color={colors.primary} />
+      <Ionicons name="open-outline" size={18} color={colors.link} />
     </TouchableOpacity>
   );
 }

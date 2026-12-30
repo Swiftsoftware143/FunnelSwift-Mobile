@@ -19,11 +19,15 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRoute } from '@react-navigation/native';
 import { useTheme } from '../../lib/ThemeContext';
+import { HAIRLINE } from '../../lib/theme';
 import * as http from '../../lib/http';
 import * as bulk from '../../lib/bulkSelect';
 import * as bulkAct from '../../lib/bulkAct';
 import * as leadExport from '../../lib/leadExport';
 import BulkActionSheet from '../components/BulkActionSheet';
+import { QuickCapture } from '../components/QuickCapture';
+import { EmptyState, ScreenTitle, StagePill } from '../components/ui';
+import { openWebsite } from '../../lib/website';
 import { DEFAULT_LEAD_STAGES, leadStagesFrom, stageLabel } from '../../lib/leadStages';
 import {
   filterChanged,
@@ -33,19 +37,6 @@ import {
   type LeadsFilter,
 } from '../../lib/leadsQuery';
 
-
-function getStageColor(stage: string) {
-  switch (stage) {
-    case 'New': return '#5B4FFF';
-    case 'Contacted': return '#F59E0B';
-    case 'Qualified': return '#22C55E';
-    case 'Proposal': return '#8B5CF6';
-    case 'Negotiation': return '#3B82F6';
-    case 'Closed Won': return '#22C55E';
-    case 'Closed Lost': return '#EF4444';
-    default: return '#94A3B8';
-  }
-}
 
 export default function LeadsScreen({ navigation }: any) {
   // One page is 25 leads. The list used to fetch a single page of 50 and never ask for more, and
@@ -144,7 +135,7 @@ export default function LeadsScreen({ navigation }: any) {
             leadExport.planRefusalSentence(result.error),
             [
               { text: 'Not now', style: 'cancel' },
-              { text: 'See plans', onPress: () => navigation.navigate('Upgrade') },
+              { text: 'Open website', onPress: openWebsite },
             ],
           );
         } else {
@@ -255,6 +246,22 @@ export default function LeadsScreen({ navigation }: any) {
       loadPage(1, true);
     }, [loadPage]),
   );
+
+  // Counts beside each filter, from the workspace totals. A failed read just hides them.
+  const [counts, setCounts] = useState<Record<string, number> | null>(null);
+  const refreshCounts = useCallback(async () => {
+    try {
+      const stats = await http.getDashboardStats();
+      if (!Array.isArray(stats?.leads_by_stage)) return;
+      const next: Record<string, number> = { all: Number(stats.total_leads) || 0 };
+      for (const r of stats.leads_by_stage) {
+        const k = String(r?.stage ?? '').trim().toLowerCase();
+        if (k) next[k] = (next[k] ?? 0) + (Number(r?.count) || 0);
+      }
+      setCounts(next);
+    } catch { /* keep the last counts */ }
+  }, []);
+  useEffect(() => { void refreshCounts(); }, [leads, refreshCounts]);
 
   // The user's own filter is applied by the server, so this list is exactly what it asked for.
   const filteredLeads = leads;
@@ -423,7 +430,6 @@ export default function LeadsScreen({ navigation }: any) {
   // ── Swipeable Lead Card ──
   function SwipeableLeadCard({ lead }: { lead: any }) {
     const translateX = useRef(new Animated.Value(0)).current;
-    const cardHeight = useRef(0);
     const SWIPE_THRESHOLD = 80;
     const ACTION_WIDTH = 72;
 
@@ -472,7 +478,7 @@ export default function LeadsScreen({ navigation }: any) {
       actionButtons.push(
         <TouchableOpacity
           key="text"
-          style={[styles.swipeAction, { backgroundColor: '#22C55E' }]}
+          style={[styles.swipeAction, { backgroundColor: colors.primary }]}
           onPress={() => { Linking.openURL(`sms:${lead.phone}`); closeSwipe(); }}
         >
           <Ionicons name="chatbubble" size={22} color="#fff" />
@@ -482,7 +488,7 @@ export default function LeadsScreen({ navigation }: any) {
       actionButtons.push(
         <TouchableOpacity
           key="call"
-          style={[styles.swipeAction, { backgroundColor: '#3B82F6' }]}
+          style={[styles.swipeAction, { backgroundColor: colors.primary }]}
           onPress={() => { Linking.openURL(`tel:${lead.phone}`); closeSwipe(); }}
         >
           <Ionicons name="call" size={22} color="#fff" />
@@ -494,7 +500,7 @@ export default function LeadsScreen({ navigation }: any) {
       actionButtons.push(
         <TouchableOpacity
           key="email"
-          style={[styles.swipeAction, { backgroundColor: '#5B4FFF' }]}
+          style={[styles.swipeAction, { backgroundColor: colors.primary }]}
           onPress={() => { Linking.openURL(`mailto:${lead.email}`); closeSwipe(); }}
         >
           <Ionicons name="mail" size={22} color="#fff" />
@@ -508,7 +514,7 @@ export default function LeadsScreen({ navigation }: any) {
     return (
       <View style={styles.swipeContainer}>
         {/* Action Buttons Behind Card — clipped so they don't peek until swiped */}
-        <View style={[styles.swipeTrack, { height: cardHeight.current > 0 ? cardHeight.current : 120 }]}>
+        <View style={styles.swipeTrack}>
           <View style={[styles.swipeActions, { width: buttonCount * 72 + 8 }]}>
             {actionButtons}
           </View>
@@ -521,7 +527,6 @@ export default function LeadsScreen({ navigation }: any) {
             { backgroundColor: colors.surface, transform: [{ translateX }] },
             selected && { borderWidth: 1.5, borderColor: colors.primary },
           ]}
-          onLayout={(e) => { cardHeight.current = e.nativeEvent.layout.height; }}
           {...(selectMode ? {} : panResponder.panHandlers)}
         >
           <TouchableOpacity
@@ -539,7 +544,7 @@ export default function LeadsScreen({ navigation }: any) {
                 <Ionicons
                   name={selected ? 'checkmark-circle' : 'ellipse-outline'}
                   size={22}
-                  color={selected ? colors.primary : colors.textMuted}
+                  color={selected ? colors.link : colors.textMuted}
                   style={styles.selectCheck}
                 />
               )}
@@ -549,9 +554,7 @@ export default function LeadsScreen({ navigation }: any) {
                   <Text style={[styles.companyName, { color: colors.textMuted }]}>{lead.company}</Text>
                 )}
               </View>
-              <View style={[styles.stageBadge, { backgroundColor: getStageColor(stage) + '20' }]}>
-                <Text style={[styles.stageText, { color: getStageColor(stage) }]}>{stage}</Text>
-              </View>
+              <StagePill stage={stage} />
             </View>
 
             <View style={styles.leadDetails}>
@@ -573,7 +576,7 @@ export default function LeadsScreen({ navigation }: any) {
               <View style={styles.tagsRow}>
                 {tags.slice(0, 3).map((tag: string) => (
                   <View key={tag} style={[styles.miniTag, { backgroundColor: colors.primary + '20' }]}>
-                    <Text style={[styles.miniTagText, { color: colors.primary }]}>{tag}</Text>
+                    <Text style={[styles.miniTagText, { color: colors.link }]}>{tag}</Text>
                   </View>
                 ))}
                 {tags.length > 3 && (
@@ -584,7 +587,7 @@ export default function LeadsScreen({ navigation }: any) {
 
             <View style={styles.leadFooter}>
               {lead.score != null && (
-                <Text style={[styles.scoreText, { color: colors.primary }]}>Score: {lead.score}</Text>
+                <Text style={[styles.scoreText, { color: colors.link }]}>Score: {lead.score}</Text>
               )}
               <Text style={[styles.dateText, { color: colors.textMuted }]}>
                 {lead.created_at ? new Date(lead.created_at).toLocaleDateString() : ''}
@@ -599,7 +602,7 @@ export default function LeadsScreen({ navigation }: any) {
   if (loading) {
     return (
       <View style={[styles.container, { backgroundColor: colors.background, justifyContent: 'center', alignItems: 'center' }]}>
-        <ActivityIndicator size="large" color={colors.primary} />
+        <ActivityIndicator size="large" color={colors.link} />
       </View>
     );
   }
@@ -624,7 +627,7 @@ export default function LeadsScreen({ navigation }: any) {
             style={styles.selectAllBtn}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Text style={[styles.selectAllText, { color: colors.primary }]}>
+            <Text style={[styles.selectAllText, { color: colors.link }]}>
               {bulk.allOnPageSelected(selectedIds, bulk.pageIds(filteredLeads)) ? 'Clear page' : 'Select all'}
             </Text>
           </TouchableOpacity>
@@ -638,7 +641,7 @@ export default function LeadsScreen({ navigation }: any) {
             accessibilityLabel="Move the selected leads to a stage"
             hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
           >
-            <Ionicons name="git-branch-outline" size={17} color={colors.primary} />
+            <Ionicons name="git-branch-outline" size={17} color={colors.link} />
           </TouchableOpacity>
           <TouchableOpacity
             onPress={() => openBulkSheet('tag')}
@@ -650,14 +653,14 @@ export default function LeadsScreen({ navigation }: any) {
             accessibilityLabel="Tag the selected leads"
             hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
           >
-            <Ionicons name="pricetag-outline" size={17} color={colors.primary} />
+            <Ionicons name="pricetag-outline" size={17} color={colors.link} />
           </TouchableOpacity>
           <TouchableOpacity
             onPress={deleteSelected}
             disabled={selectedIds.length === 0 || deleting}
             style={[
               styles.selectDeleteBtn,
-              { opacity: selectedIds.length === 0 || deleting ? 0.45 : 1 },
+              { backgroundColor: colors.errorFill, opacity: selectedIds.length === 0 || deleting ? 0.45 : 1 },
             ]}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
@@ -675,6 +678,7 @@ export default function LeadsScreen({ navigation }: any) {
 
       {!selectMode && (
       <>
+      <View style={styles.titleWrap}><ScreenTitle title="Leads" /></View>
       <View style={styles.searchRow}>
         <View style={[styles.searchBox, { backgroundColor: colors.surface }]}>
           <Ionicons name="search" size={18} color={colors.textMuted} />
@@ -704,11 +708,11 @@ export default function LeadsScreen({ navigation }: any) {
           accessibilityRole="button"
         >
           {exporting ? (
-            <ActivityIndicator size="small" color={colors.primary} />
+            <ActivityIndicator size="small" color={colors.link} />
           ) : (
-            <Ionicons name="download-outline" size={17} color={colors.primary} />
+            <Ionicons name="download-outline" size={17} color={colors.link} />
           )}
-          <Text style={[styles.exportBtnText, { color: colors.primary }]}>CSV</Text>
+          <Text style={[styles.exportBtnText, { color: colors.link }]}>CSV</Text>
         </TouchableOpacity>
       </View>
 
@@ -733,7 +737,7 @@ export default function LeadsScreen({ navigation }: any) {
               <Text style={[
                 styles.filterChipText,
                 { color: activeFilter === filter.key ? '#fff' : colors.text },
-              ]}>{filter.label}</Text>
+              ]}>{counts ? `${filter.label}  ${counts[filter.key.toLowerCase()] ?? 0}` : filter.label}</Text>
             </TouchableOpacity>
           )}
         />
@@ -768,30 +772,22 @@ export default function LeadsScreen({ navigation }: any) {
         ListFooterComponent={
           loadingMore ? (
             <View style={styles.footerLoading}>
-              <ActivityIndicator size="small" color={colors.primary} />
+              <ActivityIndicator size="small" color={colors.link} />
             </View>
           ) : null
         }
         ListEmptyComponent={
-          <View style={styles.emptyState}>
-            <Ionicons name="people-outline" size={64} color={colors.textMuted} />
-            <Text style={[styles.emptyTitle, { color: colors.text }]}>
-              {searchQuery
-                ? 'No leads match your search'
-                : activeFilter !== 'all'
-                ? 'No leads in this stage'
-                : 'No Leads Yet'}
-            </Text>
-            <Text style={[styles.emptySubtitle, { color: colors.textMuted }]}>
-              {searchQuery
-                ? 'Try a different search term'
-                : activeFilter !== 'all'
-                ? 'Try another stage, or All'
-                : 'Start capturing leads from the Capture tab'}
-            </Text>
-          </View>
+          searchQuery ? (
+            <EmptyState icon="search" title="No leads match your search" body="Try a different name, email or company." action="Clear search" onAction={() => setSearchQuery('')} />
+          ) : activeFilter !== 'all' ? (
+            <EmptyState icon="leads" title="No leads in this stage" body="Try another stage, or see everyone." action="Show all leads" onAction={() => setActiveFilter('all')} />
+          ) : (
+            <EmptyState icon="leads" title="No leads yet" body="Scan a business card, or let someone scan your QR code. Each one lands here." action="Scan your first card" onAction={() => navigation.navigate('Capture', { scan: Date.now() })} />
+          )
         }
       />
+
+      {!selectMode && <QuickCapture onCaptured={() => { void loadPage(1, true); }} />}
 
       <BulkActionSheet
         visible={bulkSheet !== null}
@@ -859,7 +855,6 @@ const styles = StyleSheet.create({
   selectDeleteBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#EF4444',
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 8,
@@ -869,7 +864,8 @@ const styles = StyleSheet.create({
   selectCheck: { marginRight: 10, marginTop: 1 },
   swipeContainer: { marginBottom: 10, position: 'relative' },
   swipeTrack: {
-    position: 'absolute', right: 0, left: 0, top: 0,
+    // Inset from the card's edges, so nothing shows until the card is swiped.
+    position: 'absolute', right: 0, left: 0, top: 6, bottom: 16,
     overflow: 'hidden',
   },
   swipeActions: {
@@ -878,7 +874,7 @@ const styles = StyleSheet.create({
     paddingRight: 4,
   },
   swipeAction: {
-    width: 68, height: 120,
+    width: 68, height: '100%',
     justifyContent: 'center', alignItems: 'center',
     borderRadius: 8, marginLeft: 4,
   },
@@ -915,8 +911,6 @@ const styles = StyleSheet.create({
   leadInfo: { flex: 1 },
   leadName: { fontSize: 16, fontWeight: '600' },
   companyName: { fontSize: 13, marginTop: 2 },
-  stageBadge: { paddingHorizontal: 10, paddingVertical: 3, borderRadius: 10 },
-  stageText: { fontSize: 11, fontWeight: '600' },
   leadDetails: { marginBottom: 6 },
   detailRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 3 },
   detailText: { marginLeft: 6, fontSize: 13 },
@@ -924,10 +918,8 @@ const styles = StyleSheet.create({
   miniTag: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 8 },
   miniTagText: { fontSize: 10, fontWeight: '500' },
   moreTags: { fontSize: 10, alignSelf: 'center' },
-  leadFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 8, borderTopWidth: 1, borderTopColor: '#2e3245' },
+  titleWrap: { paddingHorizontal: 16, paddingTop: 8 },
+  leadFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 8, borderTopWidth: 1, borderTopColor: HAIRLINE },
   scoreText: { fontSize: 13, fontWeight: '600' },
   dateText: { fontSize: 11 },
-  emptyState: { alignItems: 'center', paddingTop: 100 },
-  emptyTitle: { fontSize: 18, fontWeight: '600', marginTop: 16 },
-  emptySubtitle: { fontSize: 13, marginTop: 6, textAlign: 'center' },
 });

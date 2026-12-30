@@ -14,6 +14,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../lib/AuthContext';
 import { useTheme } from '../../lib/ThemeContext';
+import { HAIRLINE } from '../../lib/theme';
 import * as http from '../../lib/http';
 
 type Screen = 'login' | 'register' | 'forgot' | 'reset' | 'choosepw';
@@ -235,7 +236,7 @@ export default function LoginScreen({ navigation }: any) {
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.linkRow} onPress={() => setScreen('login')}>
-            <Text style={[styles.linkText, { color: colors.primary }]}>
+            <Text style={[styles.linkText, { color: colors.link }]}>
               I already have a password — sign in
             </Text>
           </TouchableOpacity>
@@ -359,7 +360,7 @@ export default function LoginScreen({ navigation }: any) {
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.linkRow} onPress={() => setScreen('reset')}>
-          <Text style={[styles.linkText, { color: colors.primary }]}>
+          <Text style={[styles.linkText, { color: colors.link }]}>
             Already have a reset token? Enter it here
           </Text>
         </TouchableOpacity>
@@ -430,7 +431,7 @@ export default function LoginScreen({ navigation }: any) {
     >
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.logoContainer}>
-          <Text style={[styles.logoText, { color: colors.primary }]}>FunnelSwift</Text>
+          <Text style={[styles.logoText, { color: colors.link }]}>FunnelSwift</Text>
           <Text style={[styles.subtitle, { color: colors.textMuted }]}>Capture Leads Anywhere</Text>
         </View>
 
@@ -438,8 +439,8 @@ export default function LoginScreen({ navigation }: any) {
           {/* A 401 mid-session is why the customer is back here. Saying so turns "the app logged
               me out for no reason" into "sign in again". Cleared by a successful sign-in. */}
           {sessionExpired && (
-            <View style={styles.expiredBanner}>
-              <Ionicons name="time-outline" size={18} color="#F59E0B" />
+            <View style={[styles.expiredBanner, { borderColor: colors.warning, backgroundColor: colors.surface }]}>
+              <Ionicons name="time-outline" size={18} color={colors.warning} />
               <Text style={[styles.expiredText, { color: colors.text }]}>
                 Your session expired. Sign in again to keep capturing leads.
               </Text>
@@ -495,11 +496,11 @@ export default function LoginScreen({ navigation }: any) {
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.linkRow} onPress={() => setScreen('forgot')}>
-            <Text style={[styles.linkText, { color: colors.primary }]}>Forgot Password?</Text>
+            <Text style={[styles.linkText, { color: colors.link }]}>Forgot Password?</Text>
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.linkRow} onPress={() => setScreen('register')}>
-            <Text style={[styles.linkText, { color: colors.primary }]}>Create Account</Text>
+            <Text style={[styles.linkText, { color: colors.link }]}>Create Account</Text>
           </TouchableOpacity>
 
           {/* Saved Accounts Switcher */}
@@ -509,8 +510,8 @@ export default function LoginScreen({ navigation }: any) {
                 style={styles.switcherToggle}
                 onPress={() => setShowAccounts(!showAccounts)}
               >
-                <Ionicons name="swap-horizontal" size={18} color={colors.primary} />
-                <Text style={[styles.switcherText, { color: colors.primary }]}>
+                <Ionicons name="swap-horizontal" size={18} color={colors.link} />
+                <Text style={[styles.switcherText, { color: colors.link }]}>
                   Switch Account ({savedAccounts.length})
                 </Text>
                 <Ionicons
@@ -528,7 +529,7 @@ export default function LoginScreen({ navigation }: any) {
                         style={styles.accountInfo}
                         onPress={() => handleSwitchAccount(acc.email)}
                       >
-                        <Ionicons name="person-circle" size={32} color={colors.primary} />
+                        <Ionicons name="person-circle" size={32} color={colors.link} />
                         <View style={styles.accountDetails}>
                           <Text style={[styles.accountName, { color: colors.text }]}>
                             {acc.name}
@@ -570,8 +571,6 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#F59E0B',
-    backgroundColor: '#F59E0B22',
   },
   expiredText: { flex: 1, fontSize: 13, lineHeight: 18 },
   input: {
@@ -605,7 +604,7 @@ const styles = StyleSheet.create({
   accountRow: {
     flexDirection: 'row', alignItems: 'center',
     paddingHorizontal: 14, paddingVertical: 10,
-    borderBottomWidth: 1, borderBottomColor: '#2e3245',
+    borderBottomWidth: 1, borderBottomColor: HAIRLINE,
   },
   accountInfo: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
   accountDetails: { flex: 1 },

@@ -17,19 +17,10 @@ import { buildLeadUpdate, buildStageMove, currentStageOf, customValue, CUSTOM_FI
 import { leadStagesFrom } from '../../lib/leadStages';
 import { assignBody, ownerChanged, ownerIdOf, ownerLabelOf, teamMembersFrom, type TeamMember } from '../../lib/leadOwner';
 import TagSelector from '../components/TagSelector';
-
-function getStageColor(stage: string) {
-  switch (stage) {
-    case 'New': return '#5B4FFF';
-    case 'Contacted': return '#F59E0B';
-    case 'Qualified': return '#22C55E';
-    case 'Proposal': return '#8B5CF6';
-    case 'Negotiation': return '#3B82F6';
-    case 'Closed Won': return '#22C55E';
-    case 'Closed Lost': return '#EF4444';
-    default: return '#94A3B8';
-  }
-}
+import { Icon, type IconName } from '../components/Icon';
+import { StagePill } from '../components/ui';
+import { cleanPhone } from '../../lib/sms';
+import { openLink } from '../../lib/website';
 
 // `custom: true` marks a field that is NOT a column on `leads` — the capture form stores it in
 // `custom_fields`, so it is READ from there and WRITTEN back there (lib/leadUpdate.ts). Measured
@@ -135,7 +126,7 @@ export default function LeadDetailScreen({ route, navigation }: any) {
           id: t.id,
           name: t.name,
           displayName: t.name,
-          color: t.color || '#5B4FFF',
+          color: t.color || '#5B4DF5',
           group: 'Tags',
           groupId: t.group_id || 'default',
           is_system: t.is_system,
@@ -257,6 +248,14 @@ export default function LeadDetailScreen({ route, navigation }: any) {
   const displayName = lead.name || lead.email || 'Unknown';
   const stage = lead.stage || lead.status || 'New';
 
+  const phone = cleanPhone(lead.phone);
+  const actions: { label: string; icon: IconName; onPress?: () => void }[] = [
+    { label: 'Call', icon: 'call', onPress: phone ? () => openLink(`tel:${phone}`) : undefined },
+    { label: 'Text', icon: 'message', onPress: phone ? () => openLink(`sms:${phone}`) : undefined },
+    { label: 'Email', icon: 'mail', onPress: lead.email ? () => openLink(`mailto:${lead.email}`) : undefined },
+    { label: 'Campaign', icon: 'campaign', onPress: phone ? () => navigation.navigate('Campaigns', { lead }) : undefined },
+  ];
+
   // Determine visible fields (only show what has data)
   const visibleFields = Object.entries(FIELD_CONFIG).filter(([key]) => {
     if (editing) return true; // Show all in edit mode
@@ -285,7 +284,7 @@ export default function LeadDetailScreen({ route, navigation }: any) {
                 key={s}
                 style={[
                   styles.stageOption,
-                  { backgroundColor: editForm.stage === s ? getStageColor(s) : colors.surfaceLight },
+                  { backgroundColor: editForm.stage === s ? colors.primary : colors.surfaceLight },
                 ]}
                 onPress={() => setEditForm(f => ({ ...f, stage: s }))}
               >
@@ -297,13 +296,23 @@ export default function LeadDetailScreen({ route, navigation }: any) {
             ))}
           </View>
         ) : (
-          <View style={[styles.stageBadge, { backgroundColor: getStageColor(stage) + '20' }]}>
-            <Text style={[styles.stageText, { color: getStageColor(stage) }]}>{stage}</Text>
+          <View style={styles.pill}><StagePill stage={stage} /></View>
+        )}
+        {!editing && (
+          <View style={styles.quickRow}>
+            {actions.map(a => (
+              <TouchableOpacity key={a.label} onPress={a.onPress} disabled={!a.onPress} accessibilityRole="button" accessibilityLabel={a.label}
+                accessibilityState={{ disabled: !a.onPress }}
+                style={[styles.quick, { backgroundColor: colors.surfaceLight, borderColor: colors.border, opacity: a.onPress ? 1 : 0.45 }]}>
+                <Icon name={a.icon} color={colors.link} />
+                <Text style={[styles.quickText, { color: colors.text }]}>{a.label}</Text>
+              </TouchableOpacity>
+            ))}
           </View>
         )}
 
         {lead.score != null && (
-          <Text style={[styles.score, { color: colors.primary }]}>Score: {lead.score}</Text>
+          <Text style={[styles.score, { color: colors.link }]}>Score: {lead.score}</Text>
         )}
       </View>
 
@@ -337,7 +346,7 @@ export default function LeadDetailScreen({ route, navigation }: any) {
               <Ionicons
                 name="person-circle-outline"
                 size={18}
-                color={ownerIdOf(lead) ? colors.primary : colors.textMuted}
+                color={ownerIdOf(lead) ? colors.link : colors.textMuted}
               />
               <Text style={[styles.infoText, { color: ownerIdOf(lead) ? colors.text : colors.textMuted }]}>
                 {ownerLabelOf(lead, members)}
@@ -387,8 +396,8 @@ export default function LeadDetailScreen({ route, navigation }: any) {
                 }}
                 disabled={!isClickable}
               >
-                <Ionicons name={config.icon as any} size={18} color={isClickable ? colors.primary : colors.textMuted} />
-                <Text style={[styles.infoText, { color: isClickable ? colors.primary : colors.text }]}>{value}</Text>
+                <Ionicons name={config.icon as any} size={18} color={isClickable ? colors.link : colors.textMuted} />
+                <Text style={[styles.infoText, { color: isClickable ? colors.link : colors.text }]}>{value}</Text>
               </TouchableOpacity>
             );
           })}
@@ -405,7 +414,7 @@ export default function LeadDetailScreen({ route, navigation }: any) {
             {selectedTags.length > 0 ? (
               selectedTags.map(tag => (
                 <View key={tag} style={[styles.miniTag, { backgroundColor: colors.primary + '30' }]}>
-                  <Text style={[styles.miniTagText, { color: colors.primary }]}>{tag}</Text>
+                  <Text style={[styles.miniTagText, { color: colors.link }]}>{tag}</Text>
                 </View>
               ))
             ) : (
@@ -458,7 +467,7 @@ export default function LeadDetailScreen({ route, navigation }: any) {
                   style={[styles.addFieldChip, { backgroundColor: colors.surfaceLight, borderColor: colors.border }]}
                   onPress={() => addField(field.key)}
                 >
-                  <Ionicons name={field.icon as any} size={14} color={colors.primary} />
+                  <Ionicons name={field.icon as any} size={14} color={colors.link} />
                   <Text style={[styles.addFieldChipText, { color: colors.text }]}>{field.label}</Text>
                 </TouchableOpacity>
               ))}
@@ -487,7 +496,7 @@ export default function LeadDetailScreen({ route, navigation }: any) {
       {editing ? (
         <View style={styles.editActions}>
           <TouchableOpacity
-            style={[styles.actionBtn, { backgroundColor: colors.success }]}
+            style={[styles.actionBtn, { backgroundColor: colors.primary }]}
             onPress={handleSave}
             disabled={saving}
           >
@@ -517,7 +526,7 @@ export default function LeadDetailScreen({ route, navigation }: any) {
             <Text style={styles.actionBtnText}>Edit Lead</Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.deleteTrigger]}
+            style={[styles.deleteTrigger, { borderColor: colors.error }]}
             onPress={() => {
               Alert.alert(
                 'Delete Lead',
@@ -541,8 +550,8 @@ export default function LeadDetailScreen({ route, navigation }: any) {
               );
             }}
           >
-            <Ionicons name="trash" size={18} color="#EF4444" />
-            <Text style={[styles.actionBtnText, { color: '#EF4444' }]}>Delete Lead</Text>
+            <Ionicons name="trash" size={18} color={colors.error} />
+            <Text style={[styles.actionBtnText, { color: colors.error }]}>Delete Lead</Text>
           </TouchableOpacity>
         </>
       )}
@@ -563,8 +572,10 @@ const styles = StyleSheet.create({
   header: { padding: 20, alignItems: 'center' },
   leadName: { fontSize: 22, fontWeight: 'bold', textAlign: 'center', marginBottom: 10 },
   editTitle: { fontSize: 22, fontWeight: 'bold', textAlign: 'center', borderBottomWidth: 1, marginBottom: 10, paddingBottom: 6, width: '100%' },
-  stageBadge: { paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, marginBottom: 8 },
-  stageText: { fontSize: 13, fontWeight: '600' },
+  pill: { marginBottom: 12 },
+  quickRow: { flexDirection: 'row', gap: 8, alignSelf: 'stretch', marginBottom: 10 },
+  quick: { flex: 1, minHeight: 60, borderRadius: 14, borderWidth: 1, alignItems: 'center', justifyContent: 'center', gap: 5 },
+  quickText: { fontSize: 12, fontWeight: '600' },
   stageSelector: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 5, marginBottom: 10 },
   stageOption: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10 },
   stageOptionText: { fontSize: 11, fontWeight: '500' },
@@ -590,7 +601,7 @@ const styles = StyleSheet.create({
   actionBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', padding: 12, borderRadius: 8, gap: 6 },
   actionBtnText: { color: '#fff', fontSize: 14, fontWeight: '600' },
   editTrigger: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginHorizontal: 16, marginTop: 10, padding: 12, borderRadius: 8, gap: 6 },
-  deleteTrigger: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginHorizontal: 16, marginTop: 8, marginBottom: 32, padding: 12, borderRadius: 8, gap: 6, borderWidth: 1, borderColor: '#EF4444' },
+  deleteTrigger: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginHorizontal: 16, marginTop: 8, marginBottom: 32, padding: 12, borderRadius: 8, gap: 6, borderWidth: 1 },
   addFieldChip: {
     flexDirection: 'row', alignItems: 'center',
     paddingHorizontal: 10, paddingVertical: 6,
