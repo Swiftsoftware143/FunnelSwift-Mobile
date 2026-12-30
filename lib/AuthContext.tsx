@@ -3,6 +3,7 @@ import * as http from './http';
 import * as SecureStore from 'expo-secure-store';
 import { onSessionExpired, resetSessionExpiry } from './session';
 import { resetCaptureStageCache } from './captureStage';
+import { forgetUser, readUser, saveUser } from './savedUser';
 
 type SavedAccount = {
   email: string;
@@ -17,7 +18,10 @@ type User = {
   name: string;
   role: string;
   tenant_id: string;
+  is_admin?: boolean;
 };
+
+const isAdmin = (u: User) => u.role === 'admin' || u.is_admin === true;
 
 type AuthContextType = {
   user: User | null;
@@ -27,7 +31,7 @@ type AuthContextType = {
   /** Take the session and user a signup door returned — so the app knows WHO is signed in. */
   adoptSession: (userData: User, token: string) => Promise<void>;
   signOut: () => Promise<void>;
-  switchAccount: (email: string) => Promise<void>;
+  switchAccount: (email: string) => Promise<{ error: any }>;
   removeSavedAccount: (email: string) => Promise<void>;
   isSuperAdmin: boolean;
   /** True after a 401 killed the session — the login screen says so instead of pretending. */
@@ -74,20 +78,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const accounts = await loadSavedAccounts();
         setSavedAccounts(accounts);
 
-        // Try to restore session from stored token
+        // Restore the session. Only the server refusing it (a 401) ends it: `request` has then already
+        // removed the token and the listener below explains it on the login screen. A weak signal,
+        // a timeout or a server fault must never sign anyone out.
         const token = await http.getToken();
-        if (token) {
-          // Find matching account for name
-          const matchingAccount = accounts.find(a => a.token === token);
+        if (!token) return;
+        const matching = accounts.find(a => a.token === token);
+        const known = await readUser(token);
+        if (known) {
+          // Open straight away, then refresh the details behind the scenes.
+          currentEmail.current = known.email;
+          setUser(known);
+          setIsSuperAdmin(isAdmin(known));
+          setLoading(false);
+        }
+        try {
           const me = await http.getMe();
-          setUser({
-            ...me,
-            name: me.name || matchingAccount?.name || me.email,
-          });
-          setIsSuperAdmin(me.role === 'admin' || me.is_admin === true);
+          // The user may have signed out or switched account while this was on its way.
+          if ((await http.getToken()) !== token) return;
+          const fresh: User = { ...me, name: me.name || matching?.name || me.email };
+          setUser(fresh);
+          setIsSuperAdmin(isAdmin(fresh));
+          await saveUser(token, fresh);
+        } catch {
+          if (known || !matching || (await http.getToken()) !== token) return;
+          // First start after this update with no signal: the saved login says enough to open the app.
+          setUser({ id: '', email: matching.email, name: matching.name, role: '', tenant_id: matching.tenant_id });
         }
       } catch {
-        await http.removeToken();
+        /* nothing readable on this phone: the login screen is the way in */
       } finally {
         setLoading(false);
       }
@@ -102,6 +121,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(null);
       setIsSuperAdmin(false);
       setSessionExpired(true);
+      void forgetUser();
       // The saved copy of this session is dead too. Drop it so "Switch Account" cannot offer a login
       // that is guaranteed to fail; the password is still the way back in.
       const email = currentEmail.current;
@@ -124,7 +144,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       const userData: User = result.user;
       setUser(userData);
-      setIsSuperAdmin(userData.role === 'admin');
+      setIsSuperAdmin(isAdmin(userData));
+      void saveUser(result.token, userData);
       setSessionExpired(false);
       resetSessionExpiry();
 
@@ -153,7 +174,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await http.setToken(token);
     resetCaptureStageCache();
     setUser(userData);
-    setIsSuperAdmin(userData.role === 'admin');
+    setIsSuperAdmin(isAdmin(userData));
+    void saveUser(token, userData);
     setSessionExpired(false);
     resetSessionExpiry();
     const updated = [
@@ -171,6 +193,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   async function signOut() {
     await http.removeToken();
+    await forgetUser();
     resetCaptureStageCache();
     setUser(null);
     setIsSuperAdmin(false);
@@ -181,20 +204,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   async function switchAccount(email: string) {
     const account = savedAccounts.find(a => a.email === email);
-    if (!account) return;
+    if (!account) return { error: new Error('That saved login is no longer on this phone.') };
 
     // Set this account's token as active
     await http.setToken(account.token);
     resetCaptureStageCache();
 
     try {
-      const me = await http.getMe();
-      setUser(me);
-      setIsSuperAdmin(me.role === 'admin');
-    } catch {
-      // Token expired — remove from saved
-      await removeSavedAccount(email);
+      const me: User = await http.getMe();
+      const fresh = { ...me, name: me.name || account.name || me.email };
+      setUser(fresh);
+      setIsSuperAdmin(isAdmin(fresh));
+      setSessionExpired(false);
+      resetSessionExpiry();
+      await saveUser(account.token, fresh);
+      return { error: null };
+    } catch (error: any) {
       await http.removeToken();
+      // Only a refused login is dropped. With no signal it stays in the list to try again.
+      if (error?.status === 401) await removeSavedAccount(email);
+      return { error };
     }
   }
 

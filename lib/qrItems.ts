@@ -1,4 +1,5 @@
 import type { QrItem } from '../app/components/QrCodes';
+import { cardLink } from './cardLink';
 
 const ORIGIN = 'https://funnelswift.net';
 
@@ -11,7 +12,7 @@ export function toQrItems(raw: unknown): QrItem[] {
       id: String(q.id),
       name: q.name || q.card_title || 'QR code',
       imageUrl: `${ORIGIN}/api/v1/kinetic/qr/${encodeURIComponent(String(q.id))}/png`,
-      shareUrl: q.card_slug ? `${ORIGIN}/k/${q.card_slug}` : undefined,
+      shareUrl: cardLink(q, q.card_slug),
       sub: [q.card_title, scans].filter(Boolean).join(' · ') || undefined,
     };
   });

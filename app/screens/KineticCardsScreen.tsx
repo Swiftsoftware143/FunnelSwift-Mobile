@@ -1,6 +1,7 @@
 import { useFocusEffect } from '@react-navigation/native';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Share, Text, View } from 'react-native';
+import { cardLink, shortLink } from '../../lib/cardLink';
 import * as http from '../../lib/http';
 import { toQrItems } from '../../lib/qrItems';
 import { makeStyles, useTheme } from '../../lib/theme';
@@ -12,7 +13,6 @@ import { QuickCapture } from '../components/QuickCapture';
 import { Card, Chip, EmptyState, ScreenTitle } from '../components/ui';
 
 type Tab = 'cards' | 'qrs';
-const pageUrl = (slug: string) => `https://funnelswift.net/k/${slug}`;
 
 /** The API names the kind in `template_type`; older cards only show it in their first block. */
 export function cardType(card: any): string {
@@ -75,19 +75,20 @@ export default function KineticCardsScreen({ route }: any) {
         {tab === 'qrs' ? <QrList codes={codes} failed={qrFailed} onRetry={loadQr} onCreate={openWebsite} />
           : cards?.length ? cards.map(card => {
             const type = cardType(card), title = card.title || card.name || 'Untitled card', on = card.is_active !== false;
+            const link = cardLink(card, card.slug);
             return (
               <Card key={card.id} style={s.card}>
-                <Pressable onPress={() => openLink(pageUrl(card.slug))} accessibilityRole="button" accessibilityLabel={`Open ${title}`} style={({ pressed }) => [s.open, pressed && s.pressed]}>
+                <Pressable onPress={() => { if (link) openLink(link); }} disabled={!link} accessibilityRole="button" accessibilityLabel={`Open ${title}`} style={({ pressed }) => [s.open, pressed && s.pressed]}>
                   <KineticThumb type={type} color={c.accent} />
                   <View style={s.meta}>
                     <Text style={s.title} numberOfLines={2}>{title}</Text>
-                    <Text style={s.sub} numberOfLines={1}>/k/{card.slug}</Text>
+                    {link ? <Text style={s.sub} numberOfLines={1}>{shortLink(link)}</Text> : null}
                     <View style={s.chips}><Chip label={type} /><Chip label={on ? 'Active' : 'Inactive'} tone={on ? 'ok' : 'plain'} dot={on} /></View>
                     {card.updated_at ? <Text style={s.date}>Updated {new Date(card.updated_at).toLocaleDateString()}</Text> : null}
                   </View>
                 </Pressable>
-                <Pressable onPress={() => { Share.share({ message: `Check out my page!\n${pageUrl(card.slug)}` }).catch(() => {}); }} hitSlop={6}
-                  accessibilityRole="button" accessibilityLabel={`Share ${title}`} style={({ pressed }) => [s.share, pressed && s.pressed]}><Icon name="share" color={c.accent2} /></Pressable>
+                {link ? <Pressable onPress={() => { Share.share({ message: `Check out my page!\n${link}` }).catch(() => {}); }} hitSlop={6}
+                  accessibilityRole="button" accessibilityLabel={`Share ${title}`} style={({ pressed }) => [s.share, pressed && s.pressed]}><Icon name="share" color={c.accent2} /></Pressable> : null}
               </Card>
             );
           })

@@ -63,10 +63,16 @@ export default function LoginScreen({ navigation }: any) {
 
   async function handleSwitchAccount(accEmail: string) {
     setLoading(true);
-    await switchAccount(accEmail);
+    const { error } = await switchAccount(accEmail);
     setLoading(false);
     setShowAccounts(false);
-    // AuthContext will set user — navigate to Main on next render
+    if (error) {
+      Alert.alert(
+        'Could not switch',
+        error.status === 401 ? 'That login has expired. Sign in with the password.' : 'Check your signal, then try again.',
+      );
+      return;
+    }
     navigation.replace('Main');
   }
 

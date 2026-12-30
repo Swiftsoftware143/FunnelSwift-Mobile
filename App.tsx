@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo } from 'react';
-import { View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
 import { DarkTheme, DefaultTheme, NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -85,7 +85,7 @@ const CampaignSend = inset(CampaignSendScreen);
  * explains what happened and lets them sign straight back in.
  */
 function RootNavigator() {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
   const { colors: c, isDark } = useTheme();
 
   useEffect(() => {
@@ -102,9 +102,15 @@ function RootNavigator() {
     return { ...base, colors: { ...base.colors, primary: c.accent2, background: c.bg, card: c.bg, text: c.t1, border: c.line, notification: c.accent } };
   }, [c, isDark]);
 
+  // Hold the first screen until the saved session is read, so a signed-in user never sees Login.
+  if (loading) {
+    return <View style={{ flex: 1, justifyContent: 'center', backgroundColor: c.bg }}><ActivityIndicator color={c.accent2} accessibilityLabel="Opening FunnelSwift" /></View>;
+  }
+
   return (
     <NavigationContainer ref={navigationRef} theme={navTheme}>
       <Stack.Navigator
+        initialRouteName={user ? 'Main' : 'Login'}
         screenOptions={{
           headerShown: false,
           headerStyle: { backgroundColor: c.bg, elevation: 0, shadowOpacity: 0 },
