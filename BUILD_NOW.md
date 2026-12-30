@@ -30,8 +30,14 @@ it lives on the web root.
 
 ## Facts worth knowing
 
-- Release builds are signed with the **debug** keystore (React-Native default). Installable and
-  fine for internal distribution; **Play Store needs a real release key**.
+- Release builds are signed with the durable **release** key
+  `/opt/swift/keystores/funnelswift-mobile-release.keystore` (alias `funnelswift-release`,
+  `CN=FunnelSwift`); the build script restores it, writes `android/keystore.properties` and wires
+  `build.gradle`'s `release` buildType, and refuses to build if that buildType is ever debug-signed.
+  It is the Google Play **upload key** — Play Console upload + Play App Signing enrollment are still
+  pending (the developer account is not opened yet).
+- **Uninstall before upgrading from a pre-1.0.70 (debug-signed) install:** Android refuses a
+  different signing key. Anyone on an old sideload build must uninstall it once.
 - The build takes a few minutes and produces 4 ABIs (arm64-v8a, armeabi-v7a, x86, x86_64).
 - `android/` is gitignored/generated. Only edit it if you also fix the generator.
 - **Permissions the app does NOT use are removed on purpose (1.0.53, 2026-12-08).** The app records
